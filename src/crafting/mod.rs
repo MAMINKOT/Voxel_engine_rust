@@ -3,11 +3,14 @@
 
 use crate::inventory::ItemStack;
 use crate::voxel::chunk::{
-    ACACIA_PLANKS, ALLOY_SMELTER, BATBOX, BIRCH_PLANKS, BOOKSHELF, BRONZE_INGOT, CABLE, CHEST,
-    COAL_GENERATOR, COAL_ORE, COBBLESTONE, COPPER_INGOT, COPPER_ORE, DARK_OAK_PLANKS, DIRT,
-    ELECTRIC_FURNACE, GRASS, IRON_INGOT, IRON_ORE, JUNGLE_PLANKS, LIGHTER, OAK_PLANKS,
-    PURPLE_STAINED_GLASS, SAND, SANDSTONE, SIMPLE_FURNACE, SPRUCE_PLANKS, STEEL_INGOT, STONE,
-    TIN_INGOT, TIN_ORE, TNT, TORCH, WOOD, WORKBENCH,
+    ACACIA_PLANKS, ALLOY_SMELTER, BATBOX, BIRCH_PLANKS, BLAST_FURNACE_CONTROLLER, BOOKSHELF,
+    BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, CHEST, COAL_GENERATOR, COAL_ORE, COBBLESTONE,
+    COPPER_DUST, COPPER_INGOT, COPPER_ORE, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE,
+    DARK_ASH, DARK_OAK_PLANKS, DIRT, ELECTRIC_FURNACE, FIREBRICK, GRASS, IRON_DUST, IRON_INGOT,
+    IRON_ORE,
+    JUNGLE_PLANKS, LIGHTER, MACERATOR, OAK_PLANKS, PURPLE_STAINED_GLASS, SAND, SANDSTONE,
+    SIMPLE_FURNACE, SPRUCE_PLANKS, STEEL_INGOT, STONE, TIN_DUST, TIN_INGOT, TIN_ORE, TNT, TORCH,
+    WOOD, WORKBENCH,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +38,22 @@ pub enum Recipe {
         output: ItemStack,
         cook_time_ticks: u16,
     },
+    /// Macerator (ore crusher): one input item -> `output` stack (ore doubling).
+    Macerating {
+        input_id: u16,
+        output: ItemStack,
+        cook_time_ticks: u16,
+    },
+    /// Primitive Blast Furnace (multiblock): `input` (x`input_count`) + `fuel` (x`fuel_count`)
+    /// -> `output` + optional byproduct.
+    BlastFurnace {
+        input_id: u16,
+        input_count: u16,
+        fuel_count: u16,
+        output: ItemStack,
+        byproduct: Option<ItemStack>,
+        cook_time_ticks: u16,
+    },
 }
 
 impl Recipe {
@@ -43,7 +62,9 @@ impl Recipe {
             Recipe::CraftingShaped { output, .. }
             | Recipe::CraftingShapeless { output, .. }
             | Recipe::Smelting { output, .. }
-            | Recipe::Alloy { output, .. } => *output,
+            | Recipe::Alloy { output, .. }
+            | Recipe::Macerating { output, .. }
+            | Recipe::BlastFurnace { output, .. } => *output,
         }
     }
 
@@ -53,6 +74,8 @@ impl Recipe {
             Recipe::CraftingShapeless { inputs, .. } => inputs.contains(&id),
             Recipe::Smelting { input_id, .. } => *input_id == id,
             Recipe::Alloy { input_a, input_b, .. } => *input_a == id || *input_b == id,
+            Recipe::Macerating { input_id, .. } => *input_id == id,
+            Recipe::BlastFurnace { input_id, .. } => *input_id == id || id == COAL_ORE || id == CHARCOAL,
         }
     }
 }
@@ -262,6 +285,118 @@ impl RecipeRegistry {
                 output: ItemStack { id: STONE, count: 1 },
                 cook_time_ticks: 80,
             },
+            // Step 18: crushed ores & dusts smelt 1:1 into ingots (the Macerator already doubled them)
+            Recipe::Smelting {
+                input_id: CRUSHED_IRON_ORE,
+                output: ItemStack { id: IRON_INGOT, count: 1 },
+                cook_time_ticks: 100,
+            },
+            Recipe::Smelting {
+                input_id: CRUSHED_COPPER_ORE,
+                output: ItemStack { id: COPPER_INGOT, count: 1 },
+                cook_time_ticks: 80,
+            },
+            Recipe::Smelting {
+                input_id: CRUSHED_TIN_ORE,
+                output: ItemStack { id: TIN_INGOT, count: 1 },
+                cook_time_ticks: 80,
+            },
+            Recipe::Smelting {
+                input_id: IRON_DUST,
+                output: ItemStack { id: IRON_INGOT, count: 1 },
+                cook_time_ticks: 80,
+            },
+            Recipe::Smelting {
+                input_id: COPPER_DUST,
+                output: ItemStack { id: COPPER_INGOT, count: 1 },
+                cook_time_ticks: 60,
+            },
+            Recipe::Smelting {
+                input_id: TIN_DUST,
+                output: ItemStack { id: TIN_INGOT, count: 1 },
+                cook_time_ticks: 60,
+            },
+            Recipe::Smelting {
+                input_id: BRONZE_DUST,
+                output: ItemStack { id: BRONZE_INGOT, count: 1 },
+                cook_time_ticks: 80,
+            },
+            Recipe::Smelting {
+                input_id: WOOD,
+                output: ItemStack { id: CHARCOAL, count: 1 },
+                cook_time_ticks: 160,
+            },
+            // ── Macerator (ore doubling: 300 ticks @ 2 EU/t = 600 EU per ore) ──
+            Recipe::Macerating {
+                input_id: IRON_ORE,
+                output: ItemStack { id: CRUSHED_IRON_ORE, count: 2 },
+                cook_time_ticks: 300,
+            },
+            Recipe::Macerating {
+                input_id: COPPER_ORE,
+                output: ItemStack { id: CRUSHED_COPPER_ORE, count: 2 },
+                cook_time_ticks: 300,
+            },
+            Recipe::Macerating {
+                input_id: TIN_ORE,
+                output: ItemStack { id: CRUSHED_TIN_ORE, count: 2 },
+                cook_time_ticks: 300,
+            },
+            Recipe::Macerating {
+                input_id: CRUSHED_IRON_ORE,
+                output: ItemStack { id: IRON_DUST, count: 1 },
+                cook_time_ticks: 150,
+            },
+            Recipe::Macerating {
+                input_id: CRUSHED_COPPER_ORE,
+                output: ItemStack { id: COPPER_DUST, count: 1 },
+                cook_time_ticks: 150,
+            },
+            Recipe::Macerating {
+                input_id: CRUSHED_TIN_ORE,
+                output: ItemStack { id: TIN_DUST, count: 1 },
+                cook_time_ticks: 150,
+            },
+            // ── Primitive Blast Furnace (multiblock): 1 Iron Ingot + 2 Coal/Charcoal ──
+            Recipe::BlastFurnace {
+                input_id: IRON_INGOT,
+                input_count: 1,
+                fuel_count: 2,
+                output: ItemStack { id: STEEL_INGOT, count: 1 },
+                byproduct: Some(ItemStack { id: DARK_ASH, count: 1 }),
+                cook_time_ticks: 800,
+            },
+            // ── Step 18 crafting: Macerator line, Firebrick & Blast Furnace Controller ──
+            Recipe::CraftingShapeless {
+                inputs: vec![COPPER_DUST, COPPER_DUST, COPPER_DUST, TIN_DUST],
+                output: ItemStack { id: BRONZE_DUST, count: 4 },
+            },
+            Recipe::CraftingShaped {
+                width: 2,
+                height: 2,
+                inputs: vec![Some(COBBLESTONE), Some(SAND), Some(SAND), Some(COBBLESTONE)],
+                output: ItemStack { id: FIREBRICK, count: 4 },
+            },
+            Recipe::CraftingShaped {
+                width: 3,
+                height: 3,
+                inputs: vec![
+                    Some(IRON_INGOT),   Some(COBBLESTONE),    Some(IRON_INGOT),
+                    Some(COBBLESTONE),  Some(SIMPLE_FURNACE), Some(COBBLESTONE),
+                    Some(IRON_INGOT),   Some(CABLE),          Some(IRON_INGOT),
+                ],
+                output: ItemStack { id: MACERATOR, count: 1 },
+            },
+            Recipe::CraftingShaped {
+                width: 3,
+                height: 3,
+                inputs: vec![
+                    Some(FIREBRICK), Some(FIREBRICK),      Some(FIREBRICK),
+                    Some(FIREBRICK), Some(SIMPLE_FURNACE), Some(FIREBRICK),
+                    Some(FIREBRICK), Some(FIREBRICK),      Some(FIREBRICK),
+                ],
+                output: ItemStack { id: BLAST_FURNACE_CONTROLLER, count: 1 },
+            },
             // ── Alloy Smelter ───────────────────────────────────────────────
             Recipe::Alloy {
                 input_a: COPPER_INGOT,
@@ -353,6 +488,43 @@ impl RecipeRegistry {
             }
         }
         None
+    }
+
+    /// Looks up a Macerator recipe: returns `(output_stack, cook_time_ticks)`.
+    pub fn match_macerating(&self, input_id: u16) -> Option<(ItemStack, u16)> {
+        self.recipes.iter().find_map(|r| match r {
+            Recipe::Macerating {
+                input_id: rec_in,
+                output,
+                cook_time_ticks,
+            } if *rec_in == input_id => Some((*output, *cook_time_ticks)),
+            _ => None,
+        })
+    }
+
+    /// Looks up a Primitive Blast Furnace recipe for the given input item.
+    /// Returns `(input_count, fuel_count, output, byproduct, cook_time_ticks)`.
+    pub fn match_blast_furnace(
+        &self,
+        input_id: u16,
+    ) -> Option<(u16, u16, ItemStack, Option<ItemStack>, u16)> {
+        self.recipes.iter().find_map(|r| match r {
+            Recipe::BlastFurnace {
+                input_id: rec_in,
+                input_count,
+                fuel_count,
+                output,
+                byproduct,
+                cook_time_ticks,
+            } if *rec_in == input_id => Some((
+                *input_count,
+                *fuel_count,
+                *output,
+                *byproduct,
+                *cook_time_ticks,
+            )),
+            _ => None,
+        })
     }
 
     /// Looks up a dual-input alloy recipe (matches `(A, B)` in either slot order).

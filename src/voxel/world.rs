@@ -308,7 +308,10 @@ impl World {
     ///   3. Fire & PrimedTNT explosions (crater destruction, 40% item drops, shockwave knockback)
     /// Returns any net shockwave velocity impulse to apply to the player.
     pub fn tick(&mut self, device: &wgpu::Device, player_center: Vec3) -> Vec3 {
-        let mut dirty_positions: Vec<IVec3> = self.energy.tick();
+        let chunks_ref = &self.chunks;
+        let mut dirty_positions: Vec<IVec3> = self
+            .energy
+            .tick_with_world(|p| block_in_chunks(chunks_ref, p));
         let mut total_player_impulse = Vec3::ZERO;
 
         // Step cellular fluid simulation (rate-limited inside FluidSimulator)
@@ -382,6 +385,9 @@ impl World {
         if had_detonation {
             // Immediately coalesce nearby explosion drops so they form tidy stacks
             self.drops.merge_nearby_stacks();
+            let chunks_ref = &self.chunks;
+            self.energy
+                .refresh_multiblocks(|p| block_in_chunks(chunks_ref, p));
         }
 
         if !dirty_positions.is_empty() {
@@ -555,6 +561,7 @@ impl World {
             chunk.set_meta(local.x, local.y, local.z, facing & 0x03);
             chunk.is_dirty = true;
         }
+        self.energy.set_machine_facing(p, facing & 0x03);
         self.set_block(device, p, id)
     }
 
@@ -597,6 +604,10 @@ impl World {
             }
         }
         self.energy.on_block_changed(p, old, id);
+        let chunks_ref = &self.chunks;
+        let _ = self
+            .energy
+            .refresh_multiblocks(|q| block_in_chunks(chunks_ref, q));
         self.fluids.on_block_changed(p, id);
         self.explosions.on_block_changed(p, id);
 

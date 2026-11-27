@@ -4,12 +4,13 @@
 use crate::voxel::chunk::{
     base_block_id, block_color, facing_from_id, is_active_block, BlockId, ACACIA_PLANKS,
     ALLOY_SMELTER, ANDESITE, BATBOX, BEDROCK, BIRCH_PLANKS, BLACK_STAINED_GLASS,
-    BLUE_STAINED_GLASS, BOOKSHELF, CABLE, CHEST, COAL_GENERATOR, COAL_ORE, COBBLESTONE,
-    COPPER_ORE, DANDELION, DARK_OAK_PLANKS, DEAD_BUSH, DIORITE, DIRT, ELECTRIC_FURNACE, FIRE,
-    GRANITE, GRASS, GREEN_STAINED_GLASS, IRON_ORE, JUNGLE_PLANKS, LAVA, MOSSY_COBBLESTONE,
-    OAK_LEAVES, OAK_PLANKS, OBSIDIAN, OIL, PURPLE_STAINED_GLASS, RED_STAINED_GLASS, ROSE, SAND,
-    SANDSTONE, SIMPLE_FURNACE, SPRUCE_PLANKS, STONE, TALL_GRASS, TIN_ORE, TNT, TORCH, WATER, WOOD,
-    WORKBENCH, YELLOW_STAINED_GLASS,
+    BLAST_FURNACE_CONTROLLER, BLUE_STAINED_GLASS, BOOKSHELF, CABLE, CHEST, COAL_GENERATOR,
+    COAL_ORE, COBBLESTONE, COPPER_ORE, DANDELION, DARK_OAK_PLANKS, DEAD_BUSH, DIORITE, DIRT,
+    ELECTRIC_FURNACE, FIRE, FIREBRICK, GRANITE, GRASS, GREEN_STAINED_GLASS, IRON_ORE,
+    JUNGLE_PLANKS, LAVA, MACERATOR, MOSSY_COBBLESTONE, OAK_LEAVES, OAK_PLANKS, OBSIDIAN, OIL,
+    PURPLE_STAINED_GLASS, RED_STAINED_GLASS, ROSE, SAND, SANDSTONE, SIMPLE_FURNACE,
+    SPRUCE_PLANKS, STONE, TALL_GRASS, TIN_ORE, TNT, TORCH, WATER, WOOD, WORKBENCH,
+    YELLOW_STAINED_GLASS,
 };
 
 /// Sentinel value in `Vertex::tex_layer` indicating an untextured vertex-colored surface
@@ -26,7 +27,8 @@ pub const FIRE_FRAMES: u32 = 32;
 ///   - `32..52`: 20 animation frames of `lava_still.png`
 ///   - `52..84`: 32 animation frames of `fire_layer_0.png`
 ///   - `84..109`: Step 17 blocks (Bedrock, Stone variants, Wood Planks, Sandstone, Bookshelf, Stained Glass, Foliage)
-pub const TOTAL_LAYERS: u32 = 109;
+///   - `109..114`: Step 18 generated layers (Macerator front off/on, Firebrick, Blast Furnace Controller front off/on)
+pub const TOTAL_LAYERS: u32 = 114;
 
 /// Sequence of 16x16 base layers in the GPU 2D Texture Array (`0..32`, plus `84..109`).
 #[repr(u32)]
@@ -90,6 +92,13 @@ pub enum TextureLayer {
     Rose = 105,
     Dandelion = 106,
     DeadBush = 107,
+
+    // Step 18 generated layers (109..114)
+    MaceratorFront = 109,
+    MaceratorFrontOn = 110,
+    Firebrick = 111,
+    BlastControllerFront = 112,
+    BlastControllerFrontOn = 113,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,6 +247,31 @@ pub const BLOCK_DEFS: &[BlockDef] = &[
     BlockDef::uniform(LAVA, "Lava", "lava_still.png", false, 2.2),
     BlockDef::uniform(TORCH, "Torch", "torch_on.png", false, 2.0),
     BlockDef::uniform(FIRE, "Fire", "fire_layer_0.png", false, 2.5),
+    BlockDef::uniform(FIREBRICK, "Firebrick", "<generated:firebrick>", true, 0.0),
+    BlockDef {
+        id: MACERATOR,
+        name: "Macerator",
+        top_tex: "iron_block.png",
+        bottom_tex: "iron_block.png",
+        north_tex: "iron_block.png",
+        south_tex: "<generated:macerator_front>",
+        east_tex: "iron_block.png",
+        west_tex: "iron_block.png",
+        is_opaque: true,
+        emission: 0.0,
+    },
+    BlockDef {
+        id: BLAST_FURNACE_CONTROLLER,
+        name: "Blast Furnace Controller",
+        top_tex: "<generated:firebrick>",
+        bottom_tex: "<generated:firebrick>",
+        north_tex: "<generated:firebrick>",
+        south_tex: "<generated:blast_controller_front>",
+        east_tex: "<generated:firebrick>",
+        west_tex: "<generated:firebrick>",
+        is_opaque: true,
+        emission: 0.0,
+    },
 ];
 
 #[allow(dead_code)]
@@ -266,7 +300,8 @@ pub fn block_face_emission(block_id: BlockId, face: BlockFace, is_active: bool) 
         LAVA => 2.2,
         TORCH => 2.0,
         FIRE => 2.5,
-        SIMPLE_FURNACE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER => {
+        SIMPLE_FURNACE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | MACERATOR
+        | BLAST_FURNACE_CONTROLLER => {
             if active && face == front {
                 2.4
             } else {
@@ -285,6 +320,29 @@ pub fn get_face_texture(block_id: BlockId, face: BlockFace, is_active: bool) -> 
     let front = front_face_for(facing_from_id(block_id));
 
     match base {
+        MACERATOR => {
+            if face == front {
+                if active {
+                    TextureLayer::MaceratorFrontOn as u32
+                } else {
+                    TextureLayer::MaceratorFront as u32
+                }
+            } else {
+                TextureLayer::IronBlock as u32
+            }
+        }
+        FIREBRICK => TextureLayer::Firebrick as u32,
+        BLAST_FURNACE_CONTROLLER => {
+            if face == front {
+                if active {
+                    TextureLayer::BlastControllerFrontOn as u32
+                } else {
+                    TextureLayer::BlastControllerFront as u32
+                }
+            } else {
+                TextureLayer::Firebrick as u32
+            }
+        }
         GRASS => match face {
             BlockFace::PosY => TextureLayer::GrassTop as u32,
             BlockFace::NegY => TextureLayer::Dirt as u32,
@@ -381,6 +439,7 @@ pub fn texture_tint_color(raw_id: BlockId, axis: usize) -> [f32; 3] {
         | MOSSY_COBBLESTONE | COAL_ORE | IRON_ORE | OBSIDIAN | BEDROCK | OAK_LEAVES | WOOD
         | OAK_PLANKS | BIRCH_PLANKS | SPRUCE_PLANKS | JUNGLE_PLANKS | ACACIA_PLANKS
         | DARK_OAK_PLANKS | BOOKSHELF | WORKBENCH | SIMPLE_FURNACE | TNT | LAVA | TORCH | FIRE
+        | MACERATOR | FIREBRICK | BLAST_FURNACE_CONTROLLER
         | PURPLE_STAINED_GLASS | BLACK_STAINED_GLASS | RED_STAINED_GLASS | BLUE_STAINED_GLASS
         | GREEN_STAINED_GLASS | YELLOW_STAINED_GLASS | TALL_GRASS | ROSE | DANDELION
         | DEAD_BUSH => [1.0, 1.0, 1.0],

@@ -14,9 +14,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::crafting::RecipeRegistry;
 use crate::inventory::{ItemStack, MAIN_INV_SIZE};
+use crate::sim::machines::macerator::{
+    back_offset_for_facing, try_eject_into_chest_slots, Macerator, MACERATOR_MAX_IN_EU_PER_TICK,
+};
+use crate::sim::multiblock::PrimitiveBlastFurnace;
 use crate::voxel::chunk::{
-    BlockId, ALLOY_SMELTER, BATBOX, CABLE, CHEST, COAL_GENERATOR, COAL_ORE, ELECTRIC_FURNACE,
-    SIMPLE_FURNACE, WORKBENCH,
+    BlockId, AIR, ALLOY_SMELTER, BATBOX, BLAST_FURNACE_CONTROLLER, CABLE, CHEST, COAL_GENERATOR,
+    COAL_ORE, ELECTRIC_FURNACE, MACERATOR, SIMPLE_FURNACE, WORKBENCH,
 };
 
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -334,6 +338,7 @@ enum Machine {
     Generator(Generator),
     Furnace(Furnace),
     AlloySmelter(AlloySmelter),
+    Macerator(Macerator),
     BatBox(BatBox),
 }
 
@@ -341,6 +346,10 @@ enum Machine {
 pub struct SavedEnergyState {
     machines: Vec<([i32; 3], Machine)>,
     simple_furnaces: Vec<([i32; 3], SimpleFurnace)>,
+    #[serde(default)]
+    blast_furnaces: Vec<([i32; 3], PrimitiveBlastFurnace)>,
+    #[serde(default)]
+    machine_facings: Vec<([i32; 3], u8)>,
     chests: Vec<([i32; 3], Vec<Option<ItemStack>>)>,
     workbenches: Vec<[i32; 3]>,
     cables: Vec<[i32; 3]>,
@@ -352,6 +361,7 @@ impl Machine {
             Machine::Generator(g) => g.is_active,
             Machine::Furnace(f) => f.is_active,
             Machine::AlloySmelter(a) => a.is_active,
+            Machine::Macerator(m) => m.is_active,
             Machine::BatBox(b) => b.is_active,
         }
     }
@@ -370,6 +380,8 @@ struct Network {
 pub struct EnergyNetwork {
     machines: HashMap<IVec3, Machine>,
     simple_furnaces: HashMap<IVec3, SimpleFurnace>,
+    blast_furnaces: HashMap<IVec3, PrimitiveBlastFurnace>,
+    machine_facings: HashMap<IVec3, u8>,
     chests: HashMap<IVec3, Chest>,
     workbenches: HashSet<IVec3>,
     cables: HashSet<IVec3>,
@@ -382,7 +394,7 @@ pub struct EnergyNetwork {
 fn is_grid_block(id: BlockId) -> bool {
     matches!(
         id,
-        CABLE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | BATBOX
+        CABLE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | MACERATOR | BATBOX
     )
 }
 
@@ -391,6 +403,8 @@ impl EnergyNetwork {
         Self {
             machines: HashMap::new(),
             simple_furnaces: HashMap::new(),
+            blast_furnaces: HashMap::new(),
+            machine_facings: HashMap::new(),
             chests: HashMap::new(),
             workbenches: HashSet::new(),
             cables: HashSet::new(),
@@ -399,6 +413,10 @@ impl EnergyNetwork {
             dirty: false,
             recipes: RecipeRegistry::new(),
         }
+    }
+
+    pub fn set_machine_facing(&mut self, pos: IVec3, facing: u8) {
+        self.machine_facings.insert(pos, facing & 0x03);
     }
 
     pub fn export_state(&self) -> SavedEnergyState {
@@ -413,6 +431,16 @@ impl EnergyNetwork {
                 .iter()
                 .map(|(p, f)| (p.to_array(), f.clone()))
                 .collect(),
+            blast_furnaces: self
+                .blast_furnaces
+                .iter()
+                .map(|(p, bf)| (p.to_array(), bf.clone()))
+                .collect(),
+            machine_facings: self
+                .machine_facings
+                .iter()
+                .map(|(p, &f)| (p.to_array(), f))
+                .collect(),
             chests: self
                 .chests
                 .iter()
@@ -426,6 +454,8 @@ impl EnergyNetwork {
     pub fn import_state(&mut self, state: SavedEnergyState) {
         self.machines.clear();
         self.simple_furnaces.clear();
+        self.blast_furnaces.clear();
+        self.machine_facings.clear();
         self.chests.clear();
         self.workbenches.clear();
         self.cables.clear();
@@ -434,6 +464,12 @@ impl EnergyNetwork {
         }
         for (p, f) in state.simple_furnaces {
             self.simple_furnaces.insert(IVec3::from_array(p), f);
+        }
+        for (p, bf) in state.blast_furnaces {
+            self.blast_furnaces.insert(IVec3::from_array(p), bf);
+        }
+        for (p, f) in state.machine_facings {
+            self.machine_facings.insert(IVec3::from_array(p), f);
         }
         for (p, slots_vec) in state.chests {
             let mut slots = [None; MAIN_INV_SIZE];
@@ -457,11 +493,14 @@ impl EnergyNetwork {
             CABLE => {
                 self.cables.remove(&pos);
             }
-            COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | BATBOX => {
+            COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | MACERATOR | BATBOX => {
                 self.machines.remove(&pos);
             }
             SIMPLE_FURNACE => {
                 self.simple_furnaces.remove(&pos);
+            }
+            BLAST_FURNACE_CONTROLLER => {
+                self.blast_furnaces.remove(&pos);
             }
             CHEST => {
                 self.chests.remove(&pos);
@@ -485,11 +524,19 @@ impl EnergyNetwork {
                 self.machines
                     .insert(pos, Machine::AlloySmelter(AlloySmelter::default()));
             }
+            MACERATOR => {
+                self.machines
+                    .insert(pos, Machine::Macerator(Macerator::default()));
+            }
             BATBOX => {
                 self.machines.insert(pos, Machine::BatBox(BatBox::default()));
             }
             SIMPLE_FURNACE => {
                 self.simple_furnaces.insert(pos, SimpleFurnace::default());
+            }
+            BLAST_FURNACE_CONTROLLER => {
+                self.blast_furnaces
+                    .insert(pos, PrimitiveBlastFurnace::default());
             }
             CHEST => {
                 self.chests.insert(pos, Chest::default());
@@ -537,7 +584,9 @@ impl EnergyNetwork {
                     match self.machines.get(&p) {
                         Some(Machine::Generator(_)) => net.generators.push(p),
                         Some(Machine::BatBox(_)) => net.batboxes.push(p),
-                        Some(Machine::Furnace(_) | Machine::AlloySmelter(_)) => {
+                        Some(
+                            Machine::Furnace(_) | Machine::AlloySmelter(_) | Machine::Macerator(_),
+                        ) => {
                             net.consumers.push(p);
                         }
                         None => {}
@@ -565,9 +614,15 @@ impl EnergyNetwork {
         self.dirty = false;
     }
 
-    /// One logic tick (20 TPS). Returns the coordinates of any blocks whose `is_active`
-    /// visual state changed this tick so the caller can re-mesh their chunks.
+    /// One logic tick (20 TPS) without external world queries (for unit tests).
+    #[allow(dead_code)]
     pub fn tick(&mut self) -> Vec<IVec3> {
+        self.tick_with_world(|_| AIR)
+    }
+
+    /// One logic tick (20 TPS) with block queries for Multiblock validation and Auto-Eject into Chests.
+    /// Returns the coordinates of any blocks whose `is_active` visual state changed this tick.
+    pub fn tick_with_world<F: Fn(IVec3) -> BlockId>(&mut self, get_block: F) -> Vec<IVec3> {
         if self.dirty {
             self.rebuild();
         }
@@ -580,6 +635,9 @@ impl EnergyNetwork {
         for (&p, sf) in &self.simple_furnaces {
             prev_active.insert(p, sf.is_active);
         }
+        for (&p, bf) in &self.blast_furnaces {
+            prev_active.insert(p, bf.is_active);
+        }
 
         let networks = std::mem::take(&mut self.networks);
         for net in &networks {
@@ -590,6 +648,14 @@ impl EnergyNetwork {
         for sf in self.simple_furnaces.values_mut() {
             sf.step(&self.recipes);
         }
+
+        for (&pos, bf) in &mut self.blast_furnaces {
+            let facing = self.machine_facings.get(&pos).copied().unwrap_or(2);
+            bf.step(pos, facing, &self.recipes, &get_block);
+        }
+
+        // Task 4: Auto-Eject completed outputs into adjacent Chest below (`pos - Y`) or behind (`pos + back`).
+        self.auto_eject_outputs();
 
         let mut changed = Vec::new();
         for (&pos, machine) in &self.machines {
@@ -604,7 +670,101 @@ impl EnergyNetwork {
                 changed.push(pos);
             }
         }
+        for (&pos, bf) in &self.blast_furnaces {
+            let was = prev_active.get(&pos).copied().unwrap_or(false);
+            if bf.is_active != was {
+                changed.push(pos);
+            }
+        }
         changed
+    }
+
+    /// Auto-Eject: transfers finished products from any machine into an adjacent `Chest`
+    /// located directly below (`pos - Y`) or behind (`pos + back_offset_for_facing(facing)`).
+    fn auto_eject_outputs(&mut self) {
+        if self.chests.is_empty() {
+            return;
+        }
+        let find_target_chest = |pos: IVec3,
+                                 facings: &HashMap<IVec3, u8>,
+                                 chests: &HashMap<IVec3, Chest>|
+         -> Option<IVec3> {
+            let below = pos - IVec3::Y;
+            if chests.contains_key(&below) {
+                return Some(below);
+            }
+            let facing = facings.get(&pos).copied().unwrap_or(2);
+            let back = pos + back_offset_for_facing(facing);
+            if chests.contains_key(&back) {
+                return Some(back);
+            }
+            // Also check any other horizontal neighbor chest if facing wasn't explicitly set
+            for d in [
+                IVec3::new(0, 0, -1),
+                IVec3::new(0, 0, 1),
+                IVec3::new(-1, 0, 0),
+                IVec3::new(1, 0, 0),
+            ] {
+                if chests.contains_key(&(pos + d)) {
+                    return Some(pos + d);
+                }
+            }
+            None
+        };
+
+        let machine_positions: Vec<IVec3> = self.machines.keys().copied().collect();
+        for pos in machine_positions {
+            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
+            else {
+                continue;
+            };
+            let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                continue;
+            };
+            if let Some(m) = self.machines.get_mut(&pos) {
+                match m {
+                    Machine::Furnace(f) => {
+                        try_eject_into_chest_slots(&mut f.output, &mut chest.slots);
+                    }
+                    Machine::AlloySmelter(a) => {
+                        try_eject_into_chest_slots(&mut a.output, &mut chest.slots);
+                    }
+                    Machine::Macerator(mac) => {
+                        try_eject_into_chest_slots(&mut mac.output, &mut chest.slots);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let sf_positions: Vec<IVec3> = self.simple_furnaces.keys().copied().collect();
+        for pos in sf_positions {
+            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
+            else {
+                continue;
+            };
+            let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                continue;
+            };
+            if let Some(sf) = self.simple_furnaces.get_mut(&pos) {
+                try_eject_into_chest_slots(&mut sf.output, &mut chest.slots);
+            }
+        }
+
+        let bf_positions: Vec<IVec3> = self.blast_furnaces.keys().copied().collect();
+        for pos in bf_positions {
+            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
+            else {
+                continue;
+            };
+            let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                continue;
+            };
+            if let Some(bf) = self.blast_furnaces.get_mut(&pos) {
+                try_eject_into_chest_slots(&mut bf.output, &mut chest.slots);
+                try_eject_into_chest_slots(&mut bf.byproduct, &mut chest.slots);
+            }
+        }
     }
 
     fn tick_network(
@@ -633,6 +793,9 @@ impl EnergyNetwork {
                 }
                 Some(Machine::AlloySmelter(a)) => {
                     (a.max_eu.saturating_sub(a.stored_eu)).min(ALLOY_MAX_IN_EU_PER_TICK)
+                }
+                Some(Machine::Macerator(m)) => {
+                    (m.max_eu.saturating_sub(m.stored_eu)).min(MACERATOR_MAX_IN_EU_PER_TICK)
                 }
                 _ => 0,
             };
@@ -676,6 +839,7 @@ impl EnergyNetwork {
                 match machines.get_mut(&c_pos) {
                     Some(Machine::Furnace(f)) => f.stored_eu += received,
                     Some(Machine::AlloySmelter(a)) => a.stored_eu += received,
+                    Some(Machine::Macerator(m)) => m.stored_eu += received,
                     _ => {}
                 }
             }
@@ -720,11 +884,14 @@ impl EnergyNetwork {
             }
         }
 
-        // 4. Step smelting processes using each consumer's internal `stored_eu`.
+        // 4. Step smelting/macerating processes using each consumer's internal `stored_eu`.
         for &c_pos in &net.consumers {
             match machines.get_mut(&c_pos) {
                 Some(Machine::Furnace(f)) => f.step_smelt(recipes),
                 Some(Machine::AlloySmelter(a)) => a.step_smelt(recipes),
+                Some(Machine::Macerator(m)) => {
+                    m.step_macerate(recipes);
+                }
                 _ => {}
             }
         }
@@ -732,10 +899,11 @@ impl EnergyNetwork {
 
     // ── Queries & UI accessors ────────────────────────────────────────────
 
-    /// True if right-clicking `pos` should open a block UI (machine, chest, workbench, furnace).
+    /// True if right-clicking `pos` should open a block UI (machine, chest, workbench, furnace, blast furnace).
     pub fn is_interactive(&self, pos: IVec3) -> bool {
         self.machines.contains_key(&pos)
             || self.simple_furnaces.contains_key(&pos)
+            || self.blast_furnaces.contains_key(&pos)
             || self.chests.contains_key(&pos)
             || self.workbenches.contains(&pos)
     }
@@ -746,6 +914,9 @@ impl EnergyNetwork {
         }
         if let Some(sf) = self.simple_furnaces.get(&pos) {
             return sf.is_active;
+        }
+        if let Some(bf) = self.blast_furnaces.get(&pos) {
+            return bf.is_active;
         }
         false
     }
@@ -775,6 +946,14 @@ impl EnergyNetwork {
                         items.push((s.id, s.count));
                     }
                 }
+                Machine::Macerator(mac) => {
+                    if let Some(s) = mac.input {
+                        items.push((s.id, s.count));
+                    }
+                    if let Some(s) = mac.output {
+                        items.push((s.id, s.count));
+                    }
+                }
                 Machine::BatBox(b) => {
                     if let Some(s) = b.charge_slot {
                         items.push((s.id, s.count));
@@ -787,6 +966,10 @@ impl EnergyNetwork {
             }
             items.push((COAL_ORE, sf.fuel));
             if let Some(s) = sf.output {
+                items.push((s.id, s.count));
+            }
+        } else if let Some(bf) = self.blast_furnaces.get(&pos) {
+            for s in [bf.input, bf.fuel, bf.output, bf.byproduct].into_iter().flatten() {
                 items.push((s.id, s.count));
             }
         } else if let Some(chest) = self.chests.get(&pos) {
@@ -895,6 +1078,99 @@ impl EnergyNetwork {
         }
     }
 
+    /// Returns `(input_stack, output_stack, cook_progress, cook_total, stored_eu, max_eu)`.
+    pub fn macerator_ui_data(
+        &self,
+        pos: IVec3,
+    ) -> Option<(Option<ItemStack>, Option<ItemStack>, u32, u32, u32, u32)> {
+        match self.machines.get(&pos)? {
+            Machine::Macerator(m) => Some((
+                m.input,
+                m.output,
+                m.cook_progress,
+                m.cook_total.max(1),
+                m.stored_eu,
+                m.max_eu,
+            )),
+            _ => None,
+        }
+    }
+
+    pub fn set_macerator_slots(
+        &mut self,
+        pos: IVec3,
+        input: Option<ItemStack>,
+        output: Option<ItemStack>,
+    ) {
+        if let Some(Machine::Macerator(m)) = self.machines.get_mut(&pos) {
+            if m.input.map(|s| s.id) != input.map(|s| s.id) || input.is_none() {
+                m.cook_progress = 0;
+            }
+            m.input = input;
+            m.output = output;
+        }
+    }
+
+    /// Returns `(input, fuel, output, byproduct, progress, total_ticks, formed, smoke_burst)`.
+    pub fn blast_furnace_ui_data(
+        &self,
+        pos: IVec3,
+    ) -> Option<(
+        Option<ItemStack>,
+        Option<ItemStack>,
+        Option<ItemStack>,
+        Option<ItemStack>,
+        u32,
+        u32,
+        bool,
+        bool,
+    )> {
+        let bf = self.blast_furnaces.get(&pos)?;
+        Some((
+            bf.input,
+            bf.fuel,
+            bf.output,
+            bf.byproduct,
+            bf.progress,
+            bf.total_ticks.max(1),
+            bf.formed,
+            bf.smoke_burst,
+        ))
+    }
+
+    pub fn set_blast_furnace_slots(
+        &mut self,
+        pos: IVec3,
+        input: Option<ItemStack>,
+        fuel: Option<ItemStack>,
+        output: Option<ItemStack>,
+        byproduct: Option<ItemStack>,
+    ) {
+        if let Some(bf) = self.blast_furnaces.get_mut(&pos) {
+            if bf.input.map(|s| s.id) != input.map(|s| s.id) || input.is_none() {
+                bf.progress = 0;
+            }
+            bf.input = input;
+            bf.fuel = fuel;
+            bf.output = output;
+            bf.byproduct = byproduct;
+        }
+    }
+
+    pub fn refresh_multiblocks<F: Fn(IVec3) -> BlockId>(&mut self, get_block: F) {
+        let facings = &self.machine_facings;
+        for (&pos, bf) in &mut self.blast_furnaces {
+            let facing = facings.get(&pos).copied().unwrap_or(2);
+            let now_formed = bf.check_structure(pos, facing, &get_block);
+            if !now_formed && (bf.is_active || bf.progress > 0) {
+                bf.smoke_burst = true;
+                bf.progress = 0;
+                bf.is_active = false;
+            }
+            bf.formed = now_formed;
+        }
+    }
+
     /// Returns `(charge_slot, stored_eu, max_eu)`.
     pub fn batbox_ui_data(&self, pos: IVec3) -> Option<(Option<ItemStack>, u32, u32)> {
         match self.machines.get(&pos)? {
@@ -960,7 +1236,7 @@ impl EnergyNetwork {
     pub fn network_stats(&self) -> (usize, usize, usize) {
         (
             self.networks.len(),
-            self.machines.len() + self.simple_furnaces.len(),
+            self.machines.len() + self.simple_furnaces.len() + self.blast_furnaces.len(),
             self.cables.len(),
         )
     }
@@ -981,6 +1257,10 @@ impl EnergyNetwork {
                     "Alloy Smelter: {}/{} EU | alloy: {}/{}",
                     a.stored_eu, a.max_eu, a.cook_progress, a.cook_total
                 ),
+                Machine::Macerator(m) => format!(
+                    "Macerator: {}/{} EU | crush: {}/{}",
+                    m.stored_eu, m.max_eu, m.cook_progress, m.cook_total
+                ),
                 Machine::BatBox(b) => format!("BatBox: {}/{} EU", b.stored_eu, b.max_eu),
             });
         }
@@ -988,6 +1268,12 @@ impl EnergyNetwork {
             return Some(format!(
                 "Stone Furnace: burn {}t | smelt: {}/{} | fuel: {}",
                 sf.burn_ticks, sf.cook_progress, sf.cook_total, sf.fuel
+            ));
+        }
+        if let Some(bf) = self.blast_furnaces.get(&pos) {
+            return Some(format!(
+                "Primitive Blast Furnace: formed={} | steel: {}/{}",
+                bf.formed, bf.progress, bf.total_ticks
             ));
         }
         if let Some(chest) = self.chests.get(&pos) {
@@ -1129,5 +1415,41 @@ mod tests {
         }
         let (_, _, out, _, _, _, _) = net.simple_furnace_ui_data(p).unwrap();
         assert_eq!(out, Some(ItemStack { id: COPPER_INGOT, count: 1 }));
+    }
+
+    #[test]
+    fn macerator_doubles_iron_ore_and_auto_ejects_into_chest_below() {
+        use crate::voxel::chunk::{CRUSHED_IRON_ORE, IRON_ORE};
+
+        let mut net = EnergyNetwork::new();
+        let gen_pos = IVec3::new(0, 1, 0);
+        let mac_pos = IVec3::new(1, 1, 0);
+        let chest_pos = IVec3::new(1, 0, 0); // Directly below the Macerator!
+        place(&mut net, gen_pos, COAL_GENERATOR);
+        place(&mut net, mac_pos, MACERATOR);
+        place(&mut net, chest_pos, CHEST);
+
+        net.set_generator_fuel(gen_pos, Some(ItemStack { id: COAL_ORE, count: 4 }));
+        net.set_macerator_slots(
+            mac_pos,
+            Some(ItemStack { id: IRON_ORE, count: 1 }),
+            None,
+        );
+
+        for _ in 0..310 {
+            net.tick();
+        }
+
+        // Output was automatically ejected from Macerator into the Chest below!
+        let (_, mac_out, _, _, _, _) = net.macerator_ui_data(mac_pos).unwrap();
+        assert_eq!(mac_out, None);
+        let chest_slots = net.chest_slots_mut(chest_pos).unwrap();
+        assert_eq!(
+            chest_slots[0],
+            Some(ItemStack {
+                id: CRUSHED_IRON_ORE,
+                count: 2
+            })
+        );
     }
 }

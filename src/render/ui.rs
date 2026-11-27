@@ -31,8 +31,9 @@ use crate::ui::main_menu::{
 };
 use crate::ui::menu::{draw_options_menu, draw_pause_menu, GraphicsSettings, PauseMenuAction};
 use crate::voxel::chunk::{
-    block_color, block_name, BlockId, ALL_ITEMS, ALLOY_SMELTER, BATBOX, CHEST, COAL_GENERATOR,
-    COAL_ORE, ELECTRIC_FURNACE, SIMPLE_FURNACE, WORKBENCH,
+    block_color, block_name, BlockId, ALL_ITEMS, ALLOY_SMELTER, BATBOX, BLAST_FURNACE_CONTROLLER,
+    CHARCOAL, CHEST, COAL_GENERATOR, COAL_ORE, ELECTRIC_FURNACE, IRON_INGOT, MACERATOR,
+    SIMPLE_FURNACE, WORKBENCH,
 };
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -689,6 +690,8 @@ fn draw_machine_window(
         ELECTRIC_FURNACE => "Electric Furnace (3 EU/t • 100t)",
         SIMPLE_FURNACE => "Stone Furnace (Coal-Fired • 160t)",
         ALLOY_SMELTER => "Alloy Smelter (Bronze: 3 Cu + 1 Sn • Steel: 1 Fe + 2 Coal)",
+        MACERATOR => "Macerator Ore Crusher (2x Ore Yield • 2 EU/t • 300t)",
+        BLAST_FURNACE_CONTROLLER => "Primitive Blast Furnace (3x3x4 Firebrick Multiblock • 800t)",
         BATBOX => "BatBox Energy Storage (40,000 EU)",
         CHEST => "Storage Chest (27 Slots)",
         WORKBENCH => "Workbench (3x3 Crafting Table)",
@@ -947,6 +950,184 @@ fn draw_machine_window(
                         });
 
                         energy.set_alloy_slots(pos, in_a, in_b, out);
+                    }
+                }
+
+                MACERATOR => {
+                    if let Some((mut input, mut out, progress, max_prog, stored_eu, max_eu)) =
+                        energy.macerator_ui_data(pos)
+                    {
+                        ui.horizontal(|ui| {
+                            draw_vertical_eu_bar(ui, stored_eu, max_eu, 68.0);
+                            ui.add_space(10.0);
+
+                            ui.vertical(|ui| {
+                                ui.label("Input (Top: Ore / Crushed)");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut input,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Ore"),
+                                    |id| energy.recipes.match_macerating(id).is_some(),
+                                );
+                            });
+
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.label(format!(
+                                    "⚡ Internal Buffer: {} / {} EU (2 EU/t)",
+                                    stored_eu, max_eu
+                                ));
+                                let frac =
+                                    (progress as f32 / max_prog.max(1) as f32).clamp(0.0, 1.0);
+                                ui.add(
+                                    egui::ProgressBar::new(frac)
+                                        .desired_width(185.0)
+                                        .fill(Color32::from_rgb(215, 130, 45))
+                                        .text(format!(
+                                            "⚙ Crushing (2x Yield): {} / {} t",
+                                            progress, max_prog
+                                        )),
+                                );
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Auto-Eject: Bottom / Back into adjacent Chest",
+                                    )
+                                    .size(10.5)
+                                    .color(Color32::from_gray(150)),
+                                );
+                            });
+
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.label("Output (2x Crushed / Dust)");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut out,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Crushed"),
+                                    |_| false,
+                                );
+                            });
+                        });
+
+                        energy.set_macerator_slots(pos, input, out);
+                    }
+                }
+
+                BLAST_FURNACE_CONTROLLER => {
+                    if let Some((
+                        mut input,
+                        mut fuel,
+                        mut out,
+                        mut byproduct,
+                        progress,
+                        max_prog,
+                        formed,
+                        smoke_burst,
+                    )) = energy.blast_furnace_ui_data(pos)
+                    {
+                        if formed {
+                            ui.label(
+                                egui::RichText::new(
+                                    "✔ Multiblock Formed (3x3x4 Firebrick Tower with Hollow Core)",
+                                )
+                                .strong()
+                                .color(Color32::from_rgb(80, 220, 120)),
+                            );
+                        } else {
+                            ui.label(
+                                egui::RichText::new(
+                                    "⚠ Structure Incomplete: Build 3x3x4 Firebrick Tower (solid 3x3 floor, 2 hollow 3x3 rings + open chimney)",
+                                )
+                                .strong()
+                                .color(Color32::from_rgb(245, 165, 65)),
+                            );
+                        }
+                        if smoke_burst {
+                            ui.label(
+                                egui::RichText::new(
+                                    "💨 Smelting Aborted! Structure integrity lost mid-cycle.",
+                                )
+                                .color(Color32::from_rgb(245, 95, 85)),
+                            );
+                        }
+                        ui.add_space(4.0);
+
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label("Input (Iron Ingot)");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut input,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Fe Ingot"),
+                                    |id| id == IRON_INGOT,
+                                );
+                                ui.add_space(4.0);
+                                ui.label("Fuel (2x Coal / Charcoal)");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut fuel,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Coal"),
+                                    |id| id == COAL_ORE || id == CHARCOAL,
+                                );
+                            });
+
+                            ui.add_space(14.0);
+                            ui.vertical(|ui| {
+                                ui.add_space(18.0);
+                                let frac =
+                                    (progress as f32 / max_prog.max(1) as f32).clamp(0.0, 1.0);
+                                ui.add(
+                                    egui::ProgressBar::new(frac)
+                                        .desired_width(195.0)
+                                        .fill(Color32::from_rgb(235, 115, 35))
+                                        .text(format!(
+                                            "🔥 Blast Smelting: {} / {} t (40s)",
+                                            progress, max_prog
+                                        )),
+                                );
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(
+                                        "1x Iron Ingot + 2x Coal/Charcoal ➡ 1x Steel Ingot + 1x Dark Ash",
+                                    )
+                                    .size(11.0)
+                                    .color(Color32::from_gray(170)),
+                                );
+                            });
+
+                            ui.add_space(14.0);
+                            ui.vertical(|ui| {
+                                ui.label("Steel Output");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut out,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Steel"),
+                                    |_| false,
+                                );
+                                ui.add_space(4.0);
+                                ui.label("Byproduct (Ash)");
+                                draw_slot_widget(
+                                    ui,
+                                    &mut byproduct,
+                                    &mut inventory.cursor_item,
+                                    false,
+                                    Some("Ash"),
+                                    |_| false,
+                                );
+                            });
+                        });
+
+                        energy.set_blast_furnace_slots(pos, input, fuel, out, byproduct);
                     }
                 }
 
@@ -1304,6 +1485,83 @@ fn draw_recipe_card(
                 ui.label(egui::RichText::new("➡").size(18.0));
                 ui.add_space(6.0);
                 draw_readonly_item_badge(ui, Some(*output), 36.0, nei_query);
+            });
+        }
+
+        Recipe::Macerating {
+            input_id,
+            output,
+            cook_time_ticks,
+        } => {
+            ui.label(
+                egui::RichText::new(format!(
+                    "⚙ Macerator ({cook_time_ticks}t @ 2 EU/t)"
+                ))
+                .size(11.5)
+                .color(Color32::from_rgb(225, 165, 85)),
+            );
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                draw_readonly_item_badge(
+                    ui,
+                    Some(ItemStack {
+                        id: *input_id,
+                        count: 1,
+                    }),
+                    34.0,
+                    nei_query,
+                );
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("⚙ ➡").size(16.0));
+                ui.add_space(8.0);
+                draw_readonly_item_badge(ui, Some(*output), 36.0, nei_query);
+            });
+        }
+
+        Recipe::BlastFurnace {
+            input_id,
+            input_count,
+            fuel_count,
+            output,
+            byproduct,
+            cook_time_ticks,
+        } => {
+            ui.label(
+                egui::RichText::new(format!(
+                    "🔥 Primitive Blast Furnace (3x3x4 Multiblock • {cook_time_ticks}t)"
+                ))
+                .size(11.5)
+                .color(Color32::from_rgb(245, 130, 75)),
+            );
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                draw_readonly_item_badge(
+                    ui,
+                    Some(ItemStack {
+                        id: *input_id,
+                        count: *input_count,
+                    }),
+                    32.0,
+                    nei_query,
+                );
+                ui.label("+");
+                draw_readonly_item_badge(
+                    ui,
+                    Some(ItemStack {
+                        id: COAL_ORE,
+                        count: *fuel_count,
+                    }),
+                    32.0,
+                    nei_query,
+                );
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("➡").size(16.0));
+                ui.add_space(4.0);
+                draw_readonly_item_badge(ui, Some(*output), 34.0, nei_query);
+                if let Some(byp) = byproduct {
+                    ui.label("+");
+                    draw_readonly_item_badge(ui, Some(*byp), 32.0, nei_query);
+                }
             });
         }
     }

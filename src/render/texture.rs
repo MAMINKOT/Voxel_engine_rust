@@ -14,8 +14,9 @@ use crate::voxel::blocks::{
     LAVA_ANIM_START, LAVA_FRAMES, NO_TEXTURE, TOTAL_LAYERS,
 };
 use crate::voxel::chunk::{
-    block_color, BlockId, ALL_ITEMS, BRONZE_INGOT, CABLE, COPPER_INGOT, IRON_INGOT, LIGHTER, OIL,
-    STEEL_INGOT, TIN_INGOT, WATER,
+    block_color, BlockId, ALL_ITEMS, BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, COPPER_DUST,
+    COPPER_INGOT, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE, DARK_ASH, IRON_DUST,
+    IRON_INGOT, LIGHTER, OIL, STEEL_INGOT, TIN_DUST, TIN_INGOT, WATER,
 };
 
 pub const TEX_SIZE: u32 = 16;
@@ -136,6 +137,19 @@ impl BlockTextureArray {
         let fire_frames = load_spritesheet_frames(&base_dir.join("fire_layer_0.png"), FIRE_FRAMES);
         for (i, frame) in fire_frames.iter().enumerate() {
             upload_layer_with_mipmaps(queue, &texture, FIRE_ANIM_START + i as u32, frame);
+        }
+
+        // Step 18: CPU-generated layers (Macerator, Firebrick, Blast Furnace Controller).
+        for layer in [
+            TextureLayer::MaceratorFront,
+            TextureLayer::MaceratorFrontOn,
+            TextureLayer::Firebrick,
+            TextureLayer::BlastControllerFront,
+            TextureLayer::BlastControllerFrontOn,
+        ] {
+            if let Some(img) = generated_layer_by_index(layer as u32, base_dir) {
+                upload_layer_with_mipmaps(queue, &texture, layer as u32, &img);
+            }
         }
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -357,6 +371,88 @@ pub fn alpha_blend_in_place(base: &mut RgbaImage, overlay: &RgbaImage) {
     }
 }
 
+/// Recolors an image by its luminance so shading/detail is preserved but the hue becomes `target`.
+fn recolor_luma(img: &mut RgbaImage, target: [f32; 3]) {
+    for px in img.pixels_mut() {
+        let lum = (0.299 * px.0[0] as f32 + 0.587 * px.0[1] as f32 + 0.114 * px.0[2] as f32) / 255.0;
+        let k = 0.45 + lum * 0.9;
+        for c in 0..3 {
+            px.0[c] = (target[c] * 255.0 * k).clamp(0.0, 255.0).round() as u8;
+        }
+    }
+}
+
+fn fill_rect(img: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32, color: [u8; 4]) {
+    for y in y0..=y1.min(TEX_SIZE - 1) {
+        for x in x0..=x1.min(TEX_SIZE - 1) {
+            img.put_pixel(x, y, Rgba(color));
+        }
+    }
+}
+
+/// Macerator front: iron-block casing with a dark hopper opening and grinder teeth.
+fn make_macerator_front(base_dir: &Path, active: bool) -> RgbaImage {
+    let mut img = load_normalized_16x16(&base_dir.join("iron_block.png"));
+    // Frame around the hopper
+    fill_rect(&mut img, 2, 2, 13, 11, [58, 60, 66, 255]);
+    // Hopper opening
+    fill_rect(&mut img, 3, 3, 12, 8, [14, 14, 18, 255]);
+    // Grinder teeth (alternating columns)
+    for x in 3..=12u32 {
+        let tooth_h = if x % 2 == 0 { 10 } else { 9 };
+        fill_rect(&mut img, x, 9, x, tooth_h, [150, 154, 162, 255]);
+    }
+    if active {
+        fill_rect(&mut img, 4, 5, 11, 7, [226, 118, 34, 255]);
+        fill_rect(&mut img, 5, 6, 10, 6, [255, 196, 90, 255]);
+    }
+    // Lower control strip
+    fill_rect(&mut img, 4, 13, 11, 13, [40, 42, 48, 255]);
+    img
+}
+
+/// Firebrick: `brick.png` shading recolored to refractory yellow-ochre fireclay bricks.
+fn make_firebrick(base_dir: &Path) -> RgbaImage {
+    let mut img = load_normalized_16x16(&base_dir.join("brick.png"));
+    recolor_luma(&mut img, [0.93, 0.76, 0.46]);
+    for px in img.pixels_mut() {
+        px.0[3] = 255;
+    }
+    img
+}
+
+fn make_blast_controller_front(base_dir: &Path, active: bool) -> RgbaImage {
+    let file = if active {
+        "furnace_front_on.png"
+    } else {
+        "furnace_front_off.png"
+    };
+    let mut img = load_normalized_16x16(&base_dir.join(file));
+    // Warm firebrick tint so the controller visually belongs to the refractory structure.
+    tint_rgba_in_place(&mut img, [1.0, 0.86, 0.66]);
+    // Small rivet corners
+    for (x, y) in [(0u32, 0u32), (15, 0), (0, 15), (15, 15)] {
+        img.put_pixel(x, y, Rgba([70, 52, 36, 255]));
+    }
+    img
+}
+
+/// Returns the CPU-generated texture for Step 18 layers (`109..=113`), if `layer` is one of them.
+pub fn generated_layer_by_index(layer: u32, base_dir: &Path) -> Option<RgbaImage> {
+    match layer {
+        x if x == TextureLayer::MaceratorFront as u32 => Some(make_macerator_front(base_dir, false)),
+        x if x == TextureLayer::MaceratorFrontOn as u32 => Some(make_macerator_front(base_dir, true)),
+        x if x == TextureLayer::Firebrick as u32 => Some(make_firebrick(base_dir)),
+        x if x == TextureLayer::BlastControllerFront as u32 => {
+            Some(make_blast_controller_front(base_dir, false))
+        }
+        x if x == TextureLayer::BlastControllerFrontOn as u32 => {
+            Some(make_blast_controller_front(base_dir, true))
+        }
+        _ => None,
+    }
+}
+
 fn fallback_checkerboard() -> RgbaImage {
     RgbaImage::from_fn(TEX_SIZE, TEX_SIZE, |x, y| {
         if ((x / 4) + (y / 4)) % 2 == 0 {
@@ -422,9 +518,11 @@ pub fn build_ui_item_icons() -> HashMap<BlockId, egui::ColorImage> {
     };
 
     for &id in &ALL_ITEMS {
-        let layer = get_face_texture(id, BlockFace::PosZ, false);
+        let layer = get_face_texture(id, BlockFace::NegZ, false);
         let rgba: RgbaImage = if layer != NO_TEXTURE {
-            if let Some(filename) = layer_file(layer) {
+            if let Some(generated) = generated_layer_by_index(layer, base_dir) {
+                generated
+            } else if let Some(filename) = layer_file(layer) {
                 let mut img = load_normalized_16x16(&base_dir.join(filename));
                 if layer == TextureLayer::LeavesOak as u32
                     || layer == TextureLayer::GrassTop as u32
@@ -527,6 +625,44 @@ fn procedural_item_icon(id: BlockId) -> RgbaImage {
                 } else {
                     Rgba([base[0], base[1], base[2], 235])
                 }
+            }
+            IRON_DUST | COPPER_DUST | TIN_DUST | BRONZE_DUST | DARK_ASH => {
+                // Mound of fine powder with speckles
+                let top = 5i32;
+                let yy = y as i32;
+                let half = ((yy - top) * 6 / 9).clamp(0, 7) + 1;
+                let dx = (x as i32 - 8).abs();
+                if yy >= top && yy <= 13 && dx <= half {
+                    let speckle = (x * 7 + y * 13) % 5 == 0;
+                    if speckle {
+                        Rgba([lo[0], lo[1], lo[2], 255])
+                    } else if (x + y) % 4 == 0 {
+                        Rgba([hi[0], hi[1], hi[2], 255])
+                    } else {
+                        Rgba([base[0], base[1], base[2], 255])
+                    }
+                } else {
+                    Rgba([0, 0, 0, 0])
+                }
+            }
+            CRUSHED_IRON_ORE | CRUSHED_COPPER_ORE | CRUSHED_TIN_ORE | CHARCOAL => {
+                // Three irregular crushed chunks
+                let chunks = [(5i32, 9i32, 3i32), (10, 7, 3), (9, 11, 2)];
+                let mut c = Rgba([0, 0, 0, 0]);
+                for (cx, cy, r) in chunks {
+                    let d2 = (x as i32 - cx).pow(2) + (y as i32 - cy).pow(2);
+                    if d2 <= r * r {
+                        c = if d2 as f32 <= (r * r) as f32 * 0.35 {
+                            Rgba([hi[0], hi[1], hi[2], 255])
+                        } else {
+                            Rgba([base[0], base[1], base[2], 255])
+                        };
+                        if x as i32 + y as i32 > cx + cy + r - 1 {
+                            c = Rgba([lo[0], lo[1], lo[2], 255]);
+                        }
+                    }
+                }
+                c
             }
             _ => {
                 if x == 0 || y == 0 || x == 15 || y == 15 {

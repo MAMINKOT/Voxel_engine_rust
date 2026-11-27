@@ -68,7 +68,23 @@ pub const DANDELION: BlockId = 53;
 pub const DEAD_BUSH: BlockId = 54;
 pub const SAND: BlockId = 55;
 
-pub const ALL_ITEMS: [BlockId; 55] = [
+// Step 18: Ore processing line (Macerator + dusts) and the Primitive Blast Furnace multiblock.
+// NOTE: IDs 48..=50 are already occupied by Stained Glass (Step 17), so the new registry entries
+// continue after the last free ID.
+pub const MACERATOR: BlockId = 56;
+pub const FIREBRICK: BlockId = 57;
+pub const BLAST_FURNACE_CONTROLLER: BlockId = 58;
+pub const CRUSHED_IRON_ORE: BlockId = 59;
+pub const CRUSHED_COPPER_ORE: BlockId = 60;
+pub const CRUSHED_TIN_ORE: BlockId = 61;
+pub const IRON_DUST: BlockId = 62;
+pub const COPPER_DUST: BlockId = 63;
+pub const TIN_DUST: BlockId = 64;
+pub const BRONZE_DUST: BlockId = 65;
+pub const CHARCOAL: BlockId = 66;
+pub const DARK_ASH: BlockId = 67;
+
+pub const ALL_ITEMS: [BlockId; 67] = [
     STONE,
     GRANITE,
     DIORITE,
@@ -111,6 +127,18 @@ pub const ALL_ITEMS: [BlockId; 55] = [
     BATBOX,
     ELECTRIC_FURNACE,
     ALLOY_SMELTER,
+    MACERATOR,
+    FIREBRICK,
+    BLAST_FURNACE_CONTROLLER,
+    CRUSHED_IRON_ORE,
+    CRUSHED_COPPER_ORE,
+    CRUSHED_TIN_ORE,
+    IRON_DUST,
+    COPPER_DUST,
+    TIN_DUST,
+    BRONZE_DUST,
+    CHARCOAL,
+    DARK_ASH,
     TORCH,
     PURPLE_STAINED_GLASS,
     BLACK_STAINED_GLASS,
@@ -275,6 +303,9 @@ pub fn is_placeable(id: BlockId) -> bool {
             | COAL_GENERATOR
             | ELECTRIC_FURNACE
             | ALLOY_SMELTER
+            | MACERATOR
+            | FIREBRICK
+            | BLAST_FURNACE_CONTROLLER
             | BATBOX
             | CHEST
             | WORKBENCH
@@ -312,7 +343,7 @@ pub fn is_full_cube(id: BlockId) -> bool {
 pub fn is_energy_connectable(id: BlockId) -> bool {
     matches!(
         base_block_id(id),
-        CABLE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | BATBOX
+        CABLE | COAL_GENERATOR | ELECTRIC_FURNACE | ALLOY_SMELTER | MACERATOR | BATBOX
     )
 }
 
@@ -377,6 +408,18 @@ pub fn block_name(id: BlockId) -> &'static str {
         DANDELION => "Dandelion",
         DEAD_BUSH => "Dead Bush",
         SAND => "Sand",
+        MACERATOR => "Macerator",
+        FIREBRICK => "Firebrick",
+        BLAST_FURNACE_CONTROLLER => "Blast Furnace Controller",
+        CRUSHED_IRON_ORE => "Crushed Iron Ore",
+        CRUSHED_COPPER_ORE => "Crushed Copper Ore",
+        CRUSHED_TIN_ORE => "Crushed Tin Ore",
+        IRON_DUST => "Iron Dust",
+        COPPER_DUST => "Copper Dust",
+        TIN_DUST => "Tin Dust",
+        BRONZE_DUST => "Bronze Dust",
+        CHARCOAL => "Charcoal",
+        DARK_ASH => "Dark Ash",
         _ => "Unknown",
     }
 }
@@ -439,6 +482,18 @@ pub fn block_color(id: BlockId) -> [f32; 3] {
         DANDELION => [0.95, 0.85, 0.18],
         DEAD_BUSH => [0.58, 0.42, 0.22],
         SAND => [0.88, 0.84, 0.64],
+        MACERATOR => [0.52, 0.54, 0.58],
+        FIREBRICK => [0.74, 0.58, 0.36],
+        BLAST_FURNACE_CONTROLLER => [0.62, 0.48, 0.34],
+        CRUSHED_IRON_ORE => [0.62, 0.48, 0.40],
+        CRUSHED_COPPER_ORE => [0.80, 0.46, 0.26],
+        CRUSHED_TIN_ORE => [0.70, 0.76, 0.80],
+        IRON_DUST => [0.78, 0.78, 0.80],
+        COPPER_DUST => [0.92, 0.55, 0.30],
+        TIN_DUST => [0.86, 0.90, 0.94],
+        BRONZE_DUST => [0.80, 0.60, 0.24],
+        CHARCOAL => [0.12, 0.11, 0.12],
+        DARK_ASH => [0.30, 0.29, 0.32],
         _ => [1.0, 0.0, 1.0],
     }
 }
