@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crafting::RecipeRegistry;
 use crate::inventory::{ItemStack, MAX_STACK};
+use crate::sim::machines::{MachineSides, UpgradeStats, UPGRADE_SLOT_COUNT};
 use crate::voxel::chunk::{
     base_block_id, BlockId, AIR, BLAST_FURNACE_CONTROLLER, CHARCOAL, COAL_ORE, FIREBRICK,
 };
@@ -131,6 +132,10 @@ pub struct PrimitiveBlastFurnace {
     pub is_active: bool,
     /// True if a brick was broken mid-smelt, aborting the batch and releasing a burst of smoke.
     pub smoke_burst: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for PrimitiveBlastFurnace {
@@ -145,6 +150,8 @@ impl Default for PrimitiveBlastFurnace {
             formed: false,
             is_active: false,
             smoke_burst: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
@@ -240,7 +247,8 @@ impl PrimitiveBlastFurnace {
             return false;
         }
 
-        self.total_ticks = cook_ticks as u32;
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.total_ticks = stats.effective_cook_ticks(cook_ticks as u32);
         self.is_active = true;
         self.smoke_burst = false;
         self.progress += 1;

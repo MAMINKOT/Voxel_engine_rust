@@ -13,7 +13,9 @@ use crate::voxel::world::World;
 
 const HALF_WIDTH: f32 = 0.3;
 const HEIGHT: f32 = 1.8;
-const EYE_HEIGHT: f32 = 1.65;
+pub const EYE_HEIGHT: f32 = 1.62;
+/// Maximum obstacle height (0.5 m = half-block) that Step Assist climbs automatically without jumping.
+pub const STEP_HEIGHT: f32 = 0.5;
 
 const GRAVITY: f32 = -28.0;
 const JUMP_SPEED: f32 = 8.5;
@@ -50,6 +52,10 @@ pub struct Player {
     mode: MoveMode,
     last_space_tap: Option<Instant>,
     spawn: Vec3,
+    /// Cumulative horizontal distance walked (in meters), used for viewmodel bobbing `sin(walk_distance * 8.0) * 0.02`.
+    walk_distance: f32,
+    /// Smoothly decaying vertical camera eye offset after a Step Assist climb.
+    step_eye_offset: f32,
 }
 
 impl Player {
@@ -62,6 +68,8 @@ impl Player {
             mode: MoveMode::Walking,
             last_space_tap: None,
             spawn,
+            walk_distance: 0.0,
+            step_eye_offset: 0.0,
         }
     }
 
@@ -70,7 +78,11 @@ impl Player {
     }
 
     pub fn eye_position(&self) -> Vec3 {
-        self.position + Vec3::Y * EYE_HEIGHT
+        self.position + Vec3::Y * (EYE_HEIGHT + self.step_eye_offset)
+    }
+
+    pub fn walk_distance(&self) -> f32 {
+        self.walk_distance
     }
 
     pub fn center(&self) -> Vec3 {
@@ -136,9 +148,22 @@ impl Player {
             self.register_space_tap(world);
         }
 
+        let prev_pos = self.position;
+        self.step_eye_offset *= (1.0 - 16.0 * dt).clamp(0.0, 1.0);
+
         match self.mode {
             MoveMode::Flying => self.update_flying(dt, input, camera, world),
             MoveMode::Walking => self.update_walking(dt, input, camera, world),
+        }
+
+        let horiz_delta = Vec3::new(
+            self.position.x - prev_pos.x,
+            0.0,
+            self.position.z - prev_pos.z,
+        )
+        .length();
+        if horiz_delta > 1e-5 {
+            self.walk_distance = (self.walk_distance + horiz_delta) % 10_000.0;
         }
 
         if self.position.y < VOID_Y {
@@ -283,11 +308,12 @@ impl Player {
                 self.velocity.y = (self.velocity.y + GRAVITY * h).max(TERMINAL_VELOCITY);
             }
 
-            // Axis-by-axis resolution: X, then Y, then Z.
-            self.move_axis(0, self.velocity.x * h, world);
+            // Axis-by-axis resolution: X, then Z (with Step Assist while on ground), then Y.
+            let was_on_ground = self.on_ground;
+            self.move_axis_with_step(0, self.velocity.x * h, was_on_ground, world);
+            self.move_axis_with_step(2, self.velocity.z * h, was_on_ground, world);
             self.on_ground = false;
             self.move_axis(1, self.velocity.y * h, world);
-            self.move_axis(2, self.velocity.z * h, world);
         }
         self.external_impulse = Vec3::ZERO;
     }
@@ -347,6 +373,51 @@ impl Player {
         } else {
             Vec3::ZERO
         }
+    }
+
+    /// Moves along a horizontal axis (`0` = X or `2` = Z) with 0.5m Step Assist when `can_step` is true.
+    fn move_axis_with_step(&mut self, axis: usize, delta: f32, can_step: bool, world: &World) {
+        if delta == 0.0 {
+            return;
+        }
+        let saved_pos = self.position;
+        self.position[axis] += delta;
+        if !self.collides(world) {
+            return;
+        }
+
+        // Step Assist: if walking on ground, test lifting up by up to `STEP_HEIGHT` (0.5 m).
+        if can_step && self.try_step_up(saved_pos.y, world) {
+            return;
+        }
+
+        self.position = saved_pos;
+        self.move_axis(axis, delta, world);
+    }
+
+    /// Attempts to step up an obstacle of at most `STEP_HEIGHT` (0.5 m) at the current X/Z.
+    /// Returns `true` and smoothly adjusts `step_eye_offset` if the step succeeded.
+    pub fn try_step_up(&mut self, old_y: f32, world: &World) -> bool {
+        self.position.y = old_y + STEP_HEIGHT + EPS;
+        if self.collides(world) {
+            self.position.y = old_y;
+            return false;
+        }
+        // Settle down onto the highest solid surface between `old_y` and `old_y + STEP_HEIGHT`
+        let mut landed_y = old_y + STEP_HEIGHT + EPS;
+        for i in 1..=10 {
+            let test_y = old_y + (STEP_HEIGHT * (10 - i) as f32 / 10.0);
+            self.position.y = test_y;
+            if self.collides(world) {
+                break;
+            }
+            landed_y = test_y;
+        }
+        self.position.y = landed_y;
+        let climbed = (landed_y - old_y).max(0.0);
+        self.step_eye_offset = (self.step_eye_offset - climbed).clamp(-STEP_HEIGHT, 0.0);
+        self.on_ground = true;
+        true
     }
 
     /// Moves along one axis; on overlap snaps the hitbox flush against the blocking voxel

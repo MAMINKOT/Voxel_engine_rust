@@ -84,7 +84,12 @@ pub const BRONZE_DUST: BlockId = 65;
 pub const CHARCOAL: BlockId = 66;
 pub const DARK_ASH: BlockId = 67;
 
-pub const ALL_ITEMS: [BlockId; 67] = [
+// Step 19: Machine Upgrades (Ejector, Overclocker, Energy Storage)
+pub const EJECTOR_UPGRADE: BlockId = 68;
+pub const OVERCLOCKER_UPGRADE: BlockId = 69;
+pub const ENERGY_STORAGE_UPGRADE: BlockId = 70;
+
+pub const ALL_ITEMS: [BlockId; 70] = [
     STONE,
     GRANITE,
     DIORITE,
@@ -139,6 +144,9 @@ pub const ALL_ITEMS: [BlockId; 67] = [
     BRONZE_DUST,
     CHARCOAL,
     DARK_ASH,
+    EJECTOR_UPGRADE,
+    OVERCLOCKER_UPGRADE,
+    ENERGY_STORAGE_UPGRADE,
     TORCH,
     PURPLE_STAINED_GLASS,
     BLACK_STAINED_GLASS,
@@ -420,6 +428,9 @@ pub fn block_name(id: BlockId) -> &'static str {
         BRONZE_DUST => "Bronze Dust",
         CHARCOAL => "Charcoal",
         DARK_ASH => "Dark Ash",
+        EJECTOR_UPGRADE => "Ejector Upgrade",
+        OVERCLOCKER_UPGRADE => "Overclocker Upgrade",
+        ENERGY_STORAGE_UPGRADE => "Energy Storage Upgrade",
         _ => "Unknown",
     }
 }
@@ -494,6 +505,9 @@ pub fn block_color(id: BlockId) -> [f32; 3] {
         BRONZE_DUST => [0.80, 0.60, 0.24],
         CHARCOAL => [0.12, 0.11, 0.12],
         DARK_ASH => [0.30, 0.29, 0.32],
+        EJECTOR_UPGRADE => [0.92, 0.52, 0.16],
+        OVERCLOCKER_UPGRADE => [0.22, 0.68, 0.96],
+        ENERGY_STORAGE_UPGRADE => [0.24, 0.86, 0.48],
         _ => [1.0, 0.0, 1.0],
     }
 }

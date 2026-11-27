@@ -15,8 +15,9 @@ use crate::voxel::blocks::{
 };
 use crate::voxel::chunk::{
     block_color, BlockId, ALL_ITEMS, BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, COPPER_DUST,
-    COPPER_INGOT, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE, DARK_ASH, IRON_DUST,
-    IRON_INGOT, LIGHTER, OIL, STEEL_INGOT, TIN_DUST, TIN_INGOT, WATER,
+    COPPER_INGOT, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE, DARK_ASH, EJECTOR_UPGRADE,
+    ENERGY_STORAGE_UPGRADE, IRON_DUST, IRON_INGOT, LIGHTER, OIL, OVERCLOCKER_UPGRADE, STEEL_INGOT,
+    TIN_DUST, TIN_INGOT, WATER,
 };
 
 pub const TEX_SIZE: u32 = 16;
@@ -557,7 +558,7 @@ pub fn build_ui_item_icons() -> HashMap<BlockId, egui::ColorImage> {
     icons
 }
 
-fn procedural_item_icon(id: BlockId) -> RgbaImage {
+pub fn procedural_item_icon(id: BlockId) -> RgbaImage {
     let [r, g, b] = block_color(id);
     let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let base = [to_u8(r), to_u8(g), to_u8(b)];
@@ -663,6 +664,53 @@ fn procedural_item_icon(id: BlockId) -> RgbaImage {
                     }
                 }
                 c
+            }
+            EJECTOR_UPGRADE | OVERCLOCKER_UPGRADE | ENERGY_STORAGE_UPGRADE => {
+                // Circuit card module with gold contact pins at bottom and colored emblem
+                if !(2..=13).contains(&x) || !(2..=14).contains(&y) {
+                    Rgba([0, 0, 0, 0])
+                } else if y == 14 {
+                    // Gold edge connector pins
+                    if x % 2 == 1 {
+                        Rgba([235, 195, 65, 255])
+                    } else {
+                        Rgba([0, 0, 0, 0])
+                    }
+                } else if x == 2 || x == 13 || y == 2 || y == 13 {
+                    // Dark PCB border
+                    Rgba([38, 44, 52, 255])
+                } else {
+                    // Emblem center (x in 5..=10, y in 5..=10)
+                    let in_emblem = match id {
+                        EJECTOR_UPGRADE => {
+                            // Upward-pointing ejector arrow
+                            (y == 5 && (7..=8).contains(&x))
+                                || (y == 6 && (6..=9).contains(&x))
+                                || (y == 7 && (5..=10).contains(&x))
+                                || ((8..=11).contains(&y) && (7..=8).contains(&x))
+                        }
+                        OVERCLOCKER_UPGRADE => {
+                            // Lightning bolt / clock symbol
+                            (y == 5 && (8..=10).contains(&x))
+                                || (y == 6 && (7..=9).contains(&x))
+                                || (y == 7 && (5..=10).contains(&x))
+                                || (y == 8 && (6..=9).contains(&x))
+                                || (y == 9 && (6..=8).contains(&x))
+                                || (y == 10 && (5..=7).contains(&x))
+                        }
+                        _ => {
+                            // Battery cell bars
+                            (6..=9).contains(&x) && (5..=10).contains(&y) && y % 2 == 1
+                        }
+                    };
+                    if in_emblem {
+                        Rgba([hi[0], hi[1], hi[2], 255])
+                    } else if (x + y) % 3 == 0 {
+                        Rgba([lo[0], lo[1], lo[2], 255])
+                    } else {
+                        Rgba([base[0], base[1], base[2], 255])
+                    }
+                }
             }
             _ => {
                 if x == 0 || y == 0 || x == 15 || y == 15 {

@@ -17,7 +17,10 @@ fn main() {
     )
     .init();
 
-    log::info!("Voxel Industrial Engine starting up");
+    log::info!(
+        "Voxel Industrial Engine starting up ({} registered blocks/items)",
+        voxel::registry::BlockRegistry::len()
+    );
 
     pollster::block_on(engine::run());
 }

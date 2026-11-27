@@ -6,11 +6,10 @@ use crate::voxel::chunk::{
     ACACIA_PLANKS, ALLOY_SMELTER, BATBOX, BIRCH_PLANKS, BLAST_FURNACE_CONTROLLER, BOOKSHELF,
     BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, CHEST, COAL_GENERATOR, COAL_ORE, COBBLESTONE,
     COPPER_DUST, COPPER_INGOT, COPPER_ORE, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE,
-    DARK_ASH, DARK_OAK_PLANKS, DIRT, ELECTRIC_FURNACE, FIREBRICK, GRASS, IRON_DUST, IRON_INGOT,
-    IRON_ORE,
-    JUNGLE_PLANKS, LIGHTER, MACERATOR, OAK_PLANKS, PURPLE_STAINED_GLASS, SAND, SANDSTONE,
-    SIMPLE_FURNACE, SPRUCE_PLANKS, STEEL_INGOT, STONE, TIN_DUST, TIN_INGOT, TIN_ORE, TNT, TORCH,
-    WOOD, WORKBENCH,
+    DARK_ASH, DARK_OAK_PLANKS, DIRT, EJECTOR_UPGRADE, ELECTRIC_FURNACE, ENERGY_STORAGE_UPGRADE,
+    FIREBRICK, GRASS, IRON_DUST, IRON_INGOT, IRON_ORE, JUNGLE_PLANKS, LIGHTER, MACERATOR,
+    OAK_PLANKS, OVERCLOCKER_UPGRADE, PURPLE_STAINED_GLASS, SAND, SANDSTONE, SIMPLE_FURNACE,
+    SPRUCE_PLANKS, STEEL_INGOT, STONE, TIN_DUST, TIN_INGOT, TIN_ORE, TNT, TORCH, WOOD, WORKBENCH,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -396,6 +395,37 @@ impl RecipeRegistry {
                     Some(FIREBRICK), Some(FIREBRICK),      Some(FIREBRICK),
                 ],
                 output: ItemStack { id: BLAST_FURNACE_CONTROLLER, count: 1 },
+            },
+            // ── Step 19: Machine Upgrade Cards (Ejector, Overclocker, Energy Storage) ──
+            Recipe::CraftingShaped {
+                width: 3,
+                height: 3,
+                inputs: vec![
+                    None,               Some(COPPER_INGOT), None,
+                    Some(COPPER_INGOT), Some(CHEST),        Some(COPPER_INGOT),
+                    None,               Some(CABLE),        None,
+                ],
+                output: ItemStack { id: EJECTOR_UPGRADE, count: 2 },
+            },
+            Recipe::CraftingShaped {
+                width: 3,
+                height: 3,
+                inputs: vec![
+                    Some(TIN_INGOT), Some(CABLE),        Some(TIN_INGOT),
+                    Some(CABLE),     Some(COPPER_INGOT), Some(CABLE),
+                    Some(TIN_INGOT), Some(CABLE),        Some(TIN_INGOT),
+                ],
+                output: ItemStack { id: OVERCLOCKER_UPGRADE, count: 2 },
+            },
+            Recipe::CraftingShaped {
+                width: 3,
+                height: 3,
+                inputs: vec![
+                    Some(CABLE),        Some(OAK_PLANKS), Some(CABLE),
+                    Some(COPPER_INGOT), Some(COAL_ORE),   Some(COPPER_INGOT),
+                    Some(CABLE),        Some(OAK_PLANKS), Some(CABLE),
+                ],
+                output: ItemStack { id: ENERGY_STORAGE_UPGRADE, count: 1 },
             },
             // ── Alloy Smelter ───────────────────────────────────────────────
             Recipe::Alloy {

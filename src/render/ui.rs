@@ -23,6 +23,7 @@ use crate::inventory::{
 };
 use crate::render::texture::build_ui_item_icons;
 use crate::sim::energy_net::EnergyNetwork;
+use crate::sim::machines::{is_upgrade_item, RelativeSide, SideMode, UPGRADE_SLOT_COUNT};
 use crate::state::AppState;
 use crate::ui::debug::{draw_debug_overlay, DebugInfo};
 use crate::ui::main_menu::{
@@ -560,6 +561,146 @@ fn draw_vertical_eu_bar(ui: &mut egui::Ui, stored_eu: u32, max_eu: u32, height: 
     response.on_hover_text(format!("Energy Buffer: {} / {} EU", stored_eu, max_eu));
 }
 
+/// Draws a single 24x24 side-mode button inside the 6-button Side Configuration cross.
+fn draw_side_mode_button(
+    ui: &mut egui::Ui,
+    sides: &mut crate::sim::machines::MachineSides,
+    facing: u8,
+    rel: RelativeSide,
+) {
+    let mode = sides.get_relative(rel, facing);
+    let (bg, border) = match mode {
+        SideMode::Disabled => (
+            Color32::from_rgb(56, 60, 68),
+            Color32::from_rgb(100, 105, 118),
+        ),
+        SideMode::Input => (
+            Color32::from_rgb(38, 105, 205),
+            Color32::from_rgb(110, 175, 255),
+        ),
+        SideMode::Output => (
+            Color32::from_rgb(220, 118, 30),
+            Color32::from_rgb(255, 185, 95),
+        ),
+        SideMode::Both => (
+            Color32::from_rgb(130, 75, 195),
+            Color32::from_rgb(195, 145, 255),
+        ),
+    };
+
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let fill = if response.hovered() {
+        Color32::from_rgb(
+            bg.r().saturating_add(22),
+            bg.g().saturating_add(22),
+            bg.b().saturating_add(22),
+        )
+    } else {
+        bg
+    };
+    ui.painter().rect(
+        rect,
+        Rounding::same(3.0),
+        fill,
+        Stroke::new(1.2_f32, border),
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        rel.short_label(),
+        FontId::monospace(10.5),
+        Color32::WHITE,
+    );
+
+    if response.clicked_by(PointerButton::Primary) {
+        sides.set_relative(rel, facing, mode.cycle());
+    } else if response.clicked_by(PointerButton::Secondary) {
+        sides.set_relative(rel, facing, mode.cycle_with_both());
+    }
+
+    response.on_hover_text(format!(
+        "{}: {}\nLMB: Cycle (Disabled ➡ Input ➡ Output)\nRMB: Include Both",
+        rel.full_name(),
+        mode.label()
+    ));
+}
+
+/// Draws the right-hand Side Configuration 6-button cross (Top, Bottom, Front, Back, Left, Right)
+/// and 4 vertical Upgrade card slots underneath.
+fn draw_side_config_and_upgrades_panel(
+    ui: &mut egui::Ui,
+    pos: IVec3,
+    inventory: &mut PlayerInventory,
+    energy: &mut EnergyNetwork,
+) {
+    let Some((mut sides, mut upgrades, facing)) = energy.machine_sides_and_upgrades(pos) else {
+        return;
+    };
+
+    ui.vertical(|ui| {
+        ui.label(
+            egui::RichText::new("Sides (I/O)")
+                .size(11.5)
+                .strong()
+                .color(Color32::from_gray(200)),
+        );
+        ui.add_space(2.0);
+
+        // 3x3 cross of 24x24 square buttons:
+        //   [  ] [ T] [  ]
+        //   [ L] [ F] [ R]
+        //   [  ] [ B] [Bk]
+        let btn = 24.0;
+        let gap = 3.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Top);
+            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+        });
+        ui.add_space(gap);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Left);
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Front);
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Right);
+        });
+        ui.add_space(gap);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Bottom);
+            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Back);
+        });
+
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new("Upgrades (4)")
+                .size(11.5)
+                .strong()
+                .color(Color32::from_gray(200)),
+        );
+        ui.add_space(2.0);
+
+        // 4 vertical slots for Upgrade Cards underneath the side buttons
+        for i in 0..UPGRADE_SLOT_COUNT {
+            draw_slot_widget(
+                ui,
+                &mut upgrades[i],
+                &mut inventory.cursor_item,
+                false,
+                Some("Upgr"),
+                is_upgrade_item,
+            );
+            if i + 1 < UPGRADE_SLOT_COUNT {
+                ui.add_space(3.0);
+            }
+        }
+    });
+
+    energy.set_machine_sides_and_upgrades(pos, sides, upgrades);
+}
+
 /// Bottom-center HUD hotbar (always visible).
 fn draw_hud_hotbar(ctx: &Context, inventory: &mut PlayerInventory) {
     egui::Area::new(Id::new("hud_hotbar"))
@@ -703,7 +844,9 @@ fn draw_machine_window(
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| {
-            match kind {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    match kind {
                 COAL_GENERATOR => {
                     if let Some((mut fuel, burn_ticks, max_burn, stored_eu, max_eu)) =
                         energy.generator_ui_data(pos)
@@ -1214,6 +1357,15 @@ fn draw_machine_window(
 
                 _ => {}
             }
+                });
+
+                if kind != WORKBENCH {
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    draw_side_config_and_upgrades_panel(ui, pos, inventory, energy);
+                }
+            });
 
             ui.separator();
             draw_player_inventory_grid(ui, inventory);

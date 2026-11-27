@@ -36,6 +36,7 @@ use crate::render::shadows::ShadowRenderer;
 use crate::render::sky::SkyState;
 use crate::render::texture::BlockTextureArray;
 use crate::render::ui::{UiScreen, UiSystem};
+use crate::render::viewmodel::ViewmodelRenderer;
 use crate::save::{
     default_world_meta, delete_world, hash_seed_str, load_world_meta, load_world_overrides,
     pack_inventory, sanitize_folder_name, save_world, unpack_inventory, WorldMeta,
@@ -100,6 +101,7 @@ struct GpuState {
     camera_bind_group: wgpu::BindGroup,
     world: World,
     overlay: OverlayRenderer,
+    viewmodel: ViewmodelRenderer,
     ui: UiSystem,
 }
 
@@ -804,6 +806,20 @@ impl Engine {
                 .draw_translucent(&mut pass, player_pos, render_dist);
 
             self.gpu.overlay.draw_wire(&mut pass);
+
+            if self.app_state == AppState::InGame {
+                let selected_id = self.inventory.selected_stack().map(|s| s.id);
+                let eye_light = self.gpu.world.light_at(eye_cell);
+                self.gpu.viewmodel.prepare(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &self.camera,
+                    selected_id,
+                    self.player.walk_distance(),
+                    eye_light,
+                );
+                self.gpu.viewmodel.draw(&mut pass, &self.gpu.scene_env_bg);
+            }
         }
 
         // 5. Post-Processing: 1/4-Res Kawase Bloom + 32-step Volumetric God Rays + ACES Tonemap + Vignette
@@ -1061,6 +1077,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
 
     let world = World::generate(&device);
     let overlay = OverlayRenderer::new(&device, format, &cam_bgl, size.width.max(1), size.height.max(1));
+    let viewmodel = ViewmodelRenderer::new(&device, &scene_env_bgl);
     let ui = UiSystem::new(&device, format);
 
     GpuState {
@@ -1083,6 +1100,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
         camera_bind_group,
         world,
         overlay,
+        viewmodel,
         ui,
     }
 }

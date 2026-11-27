@@ -5,4 +5,5 @@ pub mod fluid;
 pub mod light;
 pub mod mesher;
 pub mod raycast;
+pub mod registry;
 pub mod world;

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crafting::RecipeRegistry;
 use crate::inventory::{ItemStack, MAIN_INV_SIZE, MAX_STACK};
+use crate::sim::machines::{MachineSides, UpgradeStats, UPGRADE_SLOT_COUNT};
 use crate::voxel::blocks::BlockFace;
 
 pub const MACERATOR_MAX_EU: u32 = 1200;
@@ -27,6 +28,7 @@ pub enum SideRole {
 
 /// Returns the unit vector pointing out of the back face of a block with `facing`
 /// (`0 = North (-Z), 1 = East (+X), 2 = South (+Z), 3 = West (-X)`).
+#[allow(dead_code)]
 #[inline]
 pub fn back_offset_for_facing(facing: u8) -> IVec3 {
     match facing & 0x03 {
@@ -113,6 +115,10 @@ pub struct Macerator {
     pub stored_eu: u32,
     pub max_eu: u32,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for Macerator {
@@ -125,14 +131,27 @@ impl Default for Macerator {
             stored_eu: 0,
             max_eu: MACERATOR_MAX_EU,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
 
 impl Macerator {
-    /// Advances ore crushing by 1 tick (consumes `2 EU/t` for `300` ticks = `600 EU`).
+    pub fn refresh_capacity(&mut self) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(MACERATOR_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+    }
+
+    /// Advances ore crushing by 1 tick (base: `2 EU/t` for `300` ticks = `600 EU`,
+    /// scaled by `OverclockerUpgrade` and `EnergyStorageUpgrade`).
     /// Returns `true` when an operation completes and new output is produced.
     pub fn step_macerate(&mut self, recipes: &RecipeRegistry) -> bool {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(MACERATOR_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+
         let Some(in_stack) = self.input else {
             self.cook_progress = 0;
             self.is_active = false;
@@ -152,10 +171,11 @@ impl Macerator {
             self.is_active = false;
             return false;
         }
-        self.cook_total = cook_ticks as u32;
+        self.cook_total = stats.effective_cook_ticks(cook_ticks as u32);
+        let eu_cost = stats.effective_eu_per_tick(MACERATOR_RECIPE_EU_PER_TICK);
 
-        if self.stored_eu >= MACERATOR_RECIPE_EU_PER_TICK {
-            self.stored_eu -= MACERATOR_RECIPE_EU_PER_TICK;
+        if self.stored_eu >= eu_cost {
+            self.stored_eu -= eu_cost;
             self.cook_progress += 1;
             self.is_active = true;
             if self.cook_progress >= self.cook_total {

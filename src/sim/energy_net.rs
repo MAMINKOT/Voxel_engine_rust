@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use crate::crafting::RecipeRegistry;
 use crate::inventory::{ItemStack, MAIN_INV_SIZE};
 use crate::sim::machines::macerator::{
-    back_offset_for_facing, try_eject_into_chest_slots, Macerator, MACERATOR_MAX_IN_EU_PER_TICK,
+    try_eject_into_chest_slots, Macerator, MACERATOR_MAX_IN_EU_PER_TICK,
+};
+use crate::sim::machines::{
+    MachineSides, UpgradeStats, SIDE_OFFSETS, UPGRADE_SLOT_COUNT,
 };
 use crate::sim::multiblock::PrimitiveBlastFurnace;
 use crate::voxel::chunk::{
@@ -65,6 +68,10 @@ pub struct Generator {
     pub stored_eu: u32,
     pub max_eu: u32,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for Generator {
@@ -75,12 +82,21 @@ impl Default for Generator {
             stored_eu: 0,
             max_eu: GEN_MAX_EU,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
 
 impl Generator {
+    pub fn refresh_capacity(&mut self) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(GEN_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+    }
+
     fn step_burn(&mut self) {
+        self.refresh_capacity();
         if self.burn_ticks == 0 && self.stored_eu < self.max_eu && self.fuel > 0 {
             self.fuel -= 1;
             self.burn_ticks = COAL_BURN_TICKS;
@@ -102,6 +118,10 @@ pub struct Furnace {
     pub stored_eu: u32,
     pub max_eu: u32,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for Furnace {
@@ -114,12 +134,24 @@ impl Default for Furnace {
             stored_eu: 0,
             max_eu: FURNACE_MAX_EU,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
 
 impl Furnace {
+    pub fn refresh_capacity(&mut self) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(FURNACE_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+    }
+
     fn step_smelt(&mut self, recipes: &RecipeRegistry) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(FURNACE_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+
         let Some(in_stack) = self.input else {
             self.cook_progress = 0;
             self.is_active = false;
@@ -139,10 +171,11 @@ impl Furnace {
             self.is_active = false;
             return;
         }
-        self.cook_total = cook_ticks as u32;
+        self.cook_total = stats.effective_cook_ticks(cook_ticks as u32);
+        let eu_cost = stats.effective_eu_per_tick(FURNACE_RECIPE_EU_PER_TICK);
 
-        if self.stored_eu >= FURNACE_RECIPE_EU_PER_TICK {
-            self.stored_eu -= FURNACE_RECIPE_EU_PER_TICK;
+        if self.stored_eu >= eu_cost {
+            self.stored_eu -= eu_cost;
             self.cook_progress += 1;
             self.is_active = true;
             if self.cook_progress >= self.cook_total {
@@ -171,6 +204,10 @@ pub struct AlloySmelter {
     pub stored_eu: u32,
     pub max_eu: u32,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for AlloySmelter {
@@ -184,12 +221,24 @@ impl Default for AlloySmelter {
             stored_eu: 0,
             max_eu: ALLOY_MAX_EU,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
 
 impl AlloySmelter {
+    pub fn refresh_capacity(&mut self) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(ALLOY_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+    }
+
     fn step_smelt(&mut self, recipes: &RecipeRegistry) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(ALLOY_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
+
         let Some((use_a, use_b, recipe_out, cook_ticks)) =
             recipes.match_alloy(self.input_a, self.input_b)
         else {
@@ -206,10 +255,11 @@ impl AlloySmelter {
             self.is_active = false;
             return;
         }
-        self.cook_total = cook_ticks as u32;
+        self.cook_total = stats.effective_cook_ticks(cook_ticks as u32);
+        let eu_cost = stats.effective_eu_per_tick(ALLOY_RECIPE_EU_PER_TICK);
 
-        if self.stored_eu >= ALLOY_RECIPE_EU_PER_TICK {
-            self.stored_eu -= ALLOY_RECIPE_EU_PER_TICK;
+        if self.stored_eu >= eu_cost {
+            self.stored_eu -= eu_cost;
             self.cook_progress += 1;
             self.is_active = true;
             if self.cook_progress >= self.cook_total {
@@ -239,6 +289,10 @@ pub struct BatBox {
     pub max_eu: u32,
     pub charge_slot: Option<ItemStack>,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for BatBox {
@@ -248,7 +302,17 @@ impl Default for BatBox {
             max_eu: BATBOX_MAX_EU,
             charge_slot: None,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
+    }
+}
+
+impl BatBox {
+    pub fn refresh_capacity(&mut self) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
+        self.max_eu = stats.effective_max_eu(BATBOX_MAX_EU);
+        self.stored_eu = self.stored_eu.min(self.max_eu);
     }
 }
 
@@ -261,6 +325,10 @@ pub struct SimpleFurnace {
     pub cook_progress: u32,
     pub cook_total: u32,
     pub is_active: bool,
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for SimpleFurnace {
@@ -273,19 +341,22 @@ impl Default for SimpleFurnace {
             cook_progress: 0,
             cook_total: 100,
             is_active: false,
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
 
 impl SimpleFurnace {
     fn step(&mut self, recipes: &RecipeRegistry) {
+        let stats = UpgradeStats::from_slots(&self.upgrades);
         let valid_recipe = self.input.and_then(|inp| {
             let (out, ticks) = recipes.match_smelting(inp.id)?;
             let fits = match self.output {
                 None => true,
                 Some(cur) => cur.id == out.id && cur.count + out.count <= MAX_ITEMS,
             };
-            fits.then_some((out, ticks as u32))
+            fits.then_some((out, stats.effective_cook_ticks(ticks as u32)))
         });
 
         if valid_recipe.is_some() && self.burn_ticks == 0 && self.fuel > 0 {
@@ -323,12 +394,18 @@ impl SimpleFurnace {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Chest {
     pub slots: [Option<ItemStack>; MAIN_INV_SIZE],
+    #[serde(default)]
+    pub sides: MachineSides,
+    #[serde(default)]
+    pub upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
 }
 
 impl Default for Chest {
     fn default() -> Self {
         Self {
             slots: [None; MAIN_INV_SIZE],
+            sides: MachineSides::default(),
+            upgrades: [None; UPGRADE_SLOT_COUNT],
         }
     }
 }
@@ -476,7 +553,13 @@ impl EnergyNetwork {
             for (i, s) in slots_vec.into_iter().take(MAIN_INV_SIZE).enumerate() {
                 slots[i] = s;
             }
-            self.chests.insert(IVec3::from_array(p), Chest { slots });
+            self.chests.insert(
+                IVec3::from_array(p),
+                Chest {
+                    slots,
+                    ..Chest::default()
+                },
+            );
         }
         for p in state.workbenches {
             self.workbenches.insert(IVec3::from_array(p));
@@ -679,90 +762,108 @@ impl EnergyNetwork {
         changed
     }
 
-    /// Auto-Eject: transfers finished products from any machine into an adjacent `Chest`
-    /// located directly below (`pos - Y`) or behind (`pos + back_offset_for_facing(facing)`).
+    /// Auto-Eject: when a machine has an `EjectorUpgrade` (or has an output face pointing into an
+    /// adjacent `Chest`), transfers finished products into any adjacent `Chest` on a side configured
+    /// as `SideMode::Output` (or `SideMode::Both`).
     fn auto_eject_outputs(&mut self) {
         if self.chests.is_empty() {
             return;
         }
-        let find_target_chest = |pos: IVec3,
-                                 facings: &HashMap<IVec3, u8>,
-                                 chests: &HashMap<IVec3, Chest>|
-         -> Option<IVec3> {
-            let below = pos - IVec3::Y;
-            if chests.contains_key(&below) {
-                return Some(below);
-            }
-            let facing = facings.get(&pos).copied().unwrap_or(2);
-            let back = pos + back_offset_for_facing(facing);
-            if chests.contains_key(&back) {
-                return Some(back);
-            }
-            // Also check any other horizontal neighbor chest if facing wasn't explicitly set
-            for d in [
-                IVec3::new(0, 0, -1),
-                IVec3::new(0, 0, 1),
-                IVec3::new(-1, 0, 0),
-                IVec3::new(1, 0, 0),
-            ] {
-                if chests.contains_key(&(pos + d)) {
-                    return Some(pos + d);
+        let find_output_chests = |pos: IVec3,
+                                  sides: &MachineSides,
+                                  upgrades: &[Option<ItemStack>; UPGRADE_SLOT_COUNT],
+                                  chests: &HashMap<IVec3, Chest>|
+         -> Vec<IVec3> {
+            let stats = UpgradeStats::from_slots(upgrades);
+            let mut targets = Vec::new();
+            for (dir_idx, &offset) in SIDE_OFFSETS.iter().enumerate() {
+                let can_push = if stats.has_ejector {
+                    sides.modes[dir_idx].allows_output()
+                } else {
+                    // Without EjectorUpgrade, only bottom gravity chute (-Y) if set to Output
+                    dir_idx == 0 && sides.modes[0].allows_output()
+                };
+                if can_push {
+                    let target = pos + offset;
+                    if chests.contains_key(&target) {
+                        targets.push(target);
+                    }
                 }
             }
-            None
+            targets
         };
 
         let machine_positions: Vec<IVec3> = self.machines.keys().copied().collect();
         for pos in machine_positions {
-            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
-            else {
+            let Some((sides, upgrades)) = self.machines.get(&pos).map(|m| match m {
+                Machine::Furnace(f) => (f.sides, f.upgrades),
+                Machine::AlloySmelter(a) => (a.sides, a.upgrades),
+                Machine::Macerator(mac) => (mac.sides, mac.upgrades),
+                Machine::Generator(g) => (g.sides, g.upgrades),
+                Machine::BatBox(b) => (b.sides, b.upgrades),
+            }) else {
                 continue;
             };
-            let Some(chest) = self.chests.get_mut(&chest_pos) else {
-                continue;
-            };
-            if let Some(m) = self.machines.get_mut(&pos) {
-                match m {
-                    Machine::Furnace(f) => {
-                        try_eject_into_chest_slots(&mut f.output, &mut chest.slots);
+            let targets = find_output_chests(pos, &sides, &upgrades, &self.chests);
+            for chest_pos in targets {
+                let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                    continue;
+                };
+                if let Some(m) = self.machines.get_mut(&pos) {
+                    match m {
+                        Machine::Furnace(f) => {
+                            try_eject_into_chest_slots(&mut f.output, &mut chest.slots);
+                        }
+                        Machine::AlloySmelter(a) => {
+                            try_eject_into_chest_slots(&mut a.output, &mut chest.slots);
+                        }
+                        Machine::Macerator(mac) => {
+                            try_eject_into_chest_slots(&mut mac.output, &mut chest.slots);
+                        }
+                        _ => {}
                     }
-                    Machine::AlloySmelter(a) => {
-                        try_eject_into_chest_slots(&mut a.output, &mut chest.slots);
-                    }
-                    Machine::Macerator(mac) => {
-                        try_eject_into_chest_slots(&mut mac.output, &mut chest.slots);
-                    }
-                    _ => {}
                 }
             }
         }
 
         let sf_positions: Vec<IVec3> = self.simple_furnaces.keys().copied().collect();
         for pos in sf_positions {
-            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
+            let Some((sides, upgrades)) = self
+                .simple_furnaces
+                .get(&pos)
+                .map(|sf| (sf.sides, sf.upgrades))
             else {
                 continue;
             };
-            let Some(chest) = self.chests.get_mut(&chest_pos) else {
-                continue;
-            };
-            if let Some(sf) = self.simple_furnaces.get_mut(&pos) {
-                try_eject_into_chest_slots(&mut sf.output, &mut chest.slots);
+            let targets = find_output_chests(pos, &sides, &upgrades, &self.chests);
+            for chest_pos in targets {
+                let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                    continue;
+                };
+                if let Some(sf) = self.simple_furnaces.get_mut(&pos) {
+                    try_eject_into_chest_slots(&mut sf.output, &mut chest.slots);
+                }
             }
         }
 
         let bf_positions: Vec<IVec3> = self.blast_furnaces.keys().copied().collect();
         for pos in bf_positions {
-            let Some(chest_pos) = find_target_chest(pos, &self.machine_facings, &self.chests)
+            let Some((sides, upgrades)) = self
+                .blast_furnaces
+                .get(&pos)
+                .map(|bf| (bf.sides, bf.upgrades))
             else {
                 continue;
             };
-            let Some(chest) = self.chests.get_mut(&chest_pos) else {
-                continue;
-            };
-            if let Some(bf) = self.blast_furnaces.get_mut(&pos) {
-                try_eject_into_chest_slots(&mut bf.output, &mut chest.slots);
-                try_eject_into_chest_slots(&mut bf.byproduct, &mut chest.slots);
+            let targets = find_output_chests(pos, &sides, &upgrades, &self.chests);
+            for chest_pos in targets {
+                let Some(chest) = self.chests.get_mut(&chest_pos) else {
+                    continue;
+                };
+                if let Some(bf) = self.blast_furnaces.get_mut(&pos) {
+                    try_eject_into_chest_slots(&mut bf.output, &mut chest.slots);
+                    try_eject_into_chest_slots(&mut bf.byproduct, &mut chest.slots);
+                }
             }
         }
     }
@@ -926,12 +1027,20 @@ impl EnergyNetwork {
         let mut items: Vec<(BlockId, u16)> = Vec::new();
         if let Some(m) = self.machines.get(&pos) {
             match m {
-                Machine::Generator(g) => items.push((COAL_ORE, g.fuel)),
+                Machine::Generator(g) => {
+                    items.push((COAL_ORE, g.fuel));
+                    for s in g.upgrades.iter().flatten() {
+                        items.push((s.id, s.count));
+                    }
+                }
                 Machine::Furnace(f) => {
                     if let Some(s) = f.input {
                         items.push((s.id, s.count));
                     }
                     if let Some(s) = f.output {
+                        items.push((s.id, s.count));
+                    }
+                    for s in f.upgrades.iter().flatten() {
                         items.push((s.id, s.count));
                     }
                 }
@@ -945,6 +1054,9 @@ impl EnergyNetwork {
                     if let Some(s) = a.output {
                         items.push((s.id, s.count));
                     }
+                    for s in a.upgrades.iter().flatten() {
+                        items.push((s.id, s.count));
+                    }
                 }
                 Machine::Macerator(mac) => {
                     if let Some(s) = mac.input {
@@ -953,9 +1065,15 @@ impl EnergyNetwork {
                     if let Some(s) = mac.output {
                         items.push((s.id, s.count));
                     }
+                    for s in mac.upgrades.iter().flatten() {
+                        items.push((s.id, s.count));
+                    }
                 }
                 Machine::BatBox(b) => {
                     if let Some(s) = b.charge_slot {
+                        items.push((s.id, s.count));
+                    }
+                    for s in b.upgrades.iter().flatten() {
                         items.push((s.id, s.count));
                     }
                 }
@@ -968,12 +1086,21 @@ impl EnergyNetwork {
             if let Some(s) = sf.output {
                 items.push((s.id, s.count));
             }
+            for s in sf.upgrades.iter().flatten() {
+                items.push((s.id, s.count));
+            }
         } else if let Some(bf) = self.blast_furnaces.get(&pos) {
             for s in [bf.input, bf.fuel, bf.output, bf.byproduct].into_iter().flatten() {
                 items.push((s.id, s.count));
             }
+            for s in bf.upgrades.iter().flatten() {
+                items.push((s.id, s.count));
+            }
         } else if let Some(chest) = self.chests.get(&pos) {
             for s in chest.slots.iter().flatten() {
+                items.push((s.id, s.count));
+            }
+            for s in chest.upgrades.iter().flatten() {
                 items.push((s.id, s.count));
             }
         }
@@ -1232,6 +1359,86 @@ impl EnergyNetwork {
         self.chests.get_mut(&pos).map(|c| &mut c.slots)
     }
 
+    /// Returns `(sides, upgrades, facing)` for any machine, furnace, blast furnace, or chest at `pos`.
+    pub fn machine_sides_and_upgrades(
+        &self,
+        pos: IVec3,
+    ) -> Option<(MachineSides, [Option<ItemStack>; UPGRADE_SLOT_COUNT], u8)> {
+        let facing = self.machine_facings.get(&pos).copied().unwrap_or(2);
+        if let Some(m) = self.machines.get(&pos) {
+            let (sides, upgrades) = match m {
+                Machine::Generator(g) => (g.sides, g.upgrades),
+                Machine::Furnace(f) => (f.sides, f.upgrades),
+                Machine::AlloySmelter(a) => (a.sides, a.upgrades),
+                Machine::Macerator(mac) => (mac.sides, mac.upgrades),
+                Machine::BatBox(b) => (b.sides, b.upgrades),
+            };
+            return Some((sides, upgrades, facing));
+        }
+        if let Some(sf) = self.simple_furnaces.get(&pos) {
+            return Some((sf.sides, sf.upgrades, facing));
+        }
+        if let Some(bf) = self.blast_furnaces.get(&pos) {
+            return Some((bf.sides, bf.upgrades, facing));
+        }
+        if let Some(chest) = self.chests.get(&pos) {
+            return Some((chest.sides, chest.upgrades, facing));
+        }
+        None
+    }
+
+    pub fn set_machine_sides_and_upgrades(
+        &mut self,
+        pos: IVec3,
+        sides: MachineSides,
+        upgrades: [Option<ItemStack>; UPGRADE_SLOT_COUNT],
+    ) {
+        if let Some(m) = self.machines.get_mut(&pos) {
+            match m {
+                Machine::Generator(g) => {
+                    g.sides = sides;
+                    g.upgrades = upgrades;
+                    g.refresh_capacity();
+                }
+                Machine::Furnace(f) => {
+                    f.sides = sides;
+                    f.upgrades = upgrades;
+                    f.refresh_capacity();
+                }
+                Machine::AlloySmelter(a) => {
+                    a.sides = sides;
+                    a.upgrades = upgrades;
+                    a.refresh_capacity();
+                }
+                Machine::Macerator(mac) => {
+                    mac.sides = sides;
+                    mac.upgrades = upgrades;
+                    mac.refresh_capacity();
+                }
+                Machine::BatBox(b) => {
+                    b.sides = sides;
+                    b.upgrades = upgrades;
+                    b.refresh_capacity();
+                }
+            }
+            return;
+        }
+        if let Some(sf) = self.simple_furnaces.get_mut(&pos) {
+            sf.sides = sides;
+            sf.upgrades = upgrades;
+            return;
+        }
+        if let Some(bf) = self.blast_furnaces.get_mut(&pos) {
+            bf.sides = sides;
+            bf.upgrades = upgrades;
+            return;
+        }
+        if let Some(chest) = self.chests.get_mut(&pos) {
+            chest.sides = sides;
+            chest.upgrades = upgrades;
+        }
+    }
+
     /// Returns `(energy_nets_count, machines_count, cables_count)` for the F3 debug screen.
     pub fn network_stats(&self) -> (usize, usize, usize) {
         (
@@ -1444,6 +1651,68 @@ mod tests {
         let (_, mac_out, _, _, _, _) = net.macerator_ui_data(mac_pos).unwrap();
         assert_eq!(mac_out, None);
         let chest_slots = net.chest_slots_mut(chest_pos).unwrap();
+        assert_eq!(
+            chest_slots[0],
+            Some(ItemStack {
+                id: CRUSHED_IRON_ORE,
+                count: 2
+            })
+        );
+    }
+
+    #[test]
+    fn ejector_overclocker_and_energy_storage_upgrades_work_with_side_config() {
+        use crate::sim::machines::{RelativeSide, SideMode, SIDE_EAST};
+        use crate::voxel::chunk::{
+            CRUSHED_IRON_ORE, EJECTOR_UPGRADE, ENERGY_STORAGE_UPGRADE, IRON_ORE,
+            OVERCLOCKER_UPGRADE,
+        };
+
+        let mut net = EnergyNetwork::new();
+        let gen_pos = IVec3::new(0, 1, 0);
+        let mac_pos = IVec3::new(1, 1, 0);
+        let east_chest_pos = IVec3::new(2, 1, 0); // Chest to the East (+X) of the Macerator!
+        place(&mut net, gen_pos, COAL_GENERATOR);
+        place(&mut net, mac_pos, MACERATOR);
+        place(&mut net, east_chest_pos, CHEST);
+
+        // Configure Macerator sides: disable Bottom, set East (+X) to Output, and install
+        // 1x EjectorUpgrade, 2x OverclockerUpgrade (duration * 0.64 = 192t), 1x EnergyStorageUpgrade (+10,000 EU).
+        let (mut sides, mut upgrades, facing) = net.machine_sides_and_upgrades(mac_pos).unwrap();
+        sides.set_relative(RelativeSide::Bottom, facing, SideMode::Disabled);
+        sides.modes[SIDE_EAST] = SideMode::Output;
+        upgrades[0] = Some(ItemStack {
+            id: EJECTOR_UPGRADE,
+            count: 1,
+        });
+        upgrades[1] = Some(ItemStack {
+            id: OVERCLOCKER_UPGRADE,
+            count: 2,
+        });
+        upgrades[2] = Some(ItemStack {
+            id: ENERGY_STORAGE_UPGRADE,
+            count: 1,
+        });
+        net.set_machine_sides_and_upgrades(mac_pos, sides, upgrades);
+
+        let (_, _, _, _, _, max_eu) = net.macerator_ui_data(mac_pos).unwrap();
+        assert_eq!(max_eu, 1200 + 10_000);
+
+        net.set_generator_fuel(gen_pos, Some(ItemStack { id: COAL_ORE, count: 4 }));
+        net.set_macerator_slots(
+            mac_pos,
+            Some(ItemStack { id: IRON_ORE, count: 1 }),
+            None,
+        );
+
+        // With 2x Overclockers, 300 * 0.8^2 = 192 ticks (< 210 ticks instead of 300!)
+        for _ in 0..210 {
+            net.tick();
+        }
+
+        let (_, mac_out, _, _, _, _) = net.macerator_ui_data(mac_pos).unwrap();
+        assert_eq!(mac_out, None);
+        let chest_slots = net.chest_slots_mut(east_chest_pos).unwrap();
         assert_eq!(
             chest_slots[0],
             Some(ItemStack {

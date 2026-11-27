@@ -6,3 +6,4 @@ pub mod shadows;
 pub mod sky;
 pub mod texture;
 pub mod ui;
+pub mod viewmodel;

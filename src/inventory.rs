@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::voxel::chunk::{
     block_name, BlockId, ALLOY_SMELTER, BATBOX, BLAST_FURNACE_CONTROLLER, CABLE, CHARCOAL, CHEST,
-    COAL_GENERATOR, COAL_ORE, COPPER_INGOT, COPPER_ORE, ELECTRIC_FURNACE, FIREBRICK, IRON_INGOT,
-    IRON_ORE, LAVA, LIGHTER, MACERATOR, OIL, PURPLE_STAINED_GLASS, SIMPLE_FURNACE, STONE,
-    TIN_INGOT, TIN_ORE, TNT, TORCH, WATER, WOOD, WORKBENCH,
+    COAL_GENERATOR, COAL_ORE, COPPER_INGOT, COPPER_ORE, EJECTOR_UPGRADE, ELECTRIC_FURNACE,
+    ENERGY_STORAGE_UPGRADE, FIREBRICK, IRON_INGOT, IRON_ORE, LAVA, LIGHTER, MACERATOR, OIL,
+    OVERCLOCKER_UPGRADE, PURPLE_STAINED_GLASS, SIMPLE_FURNACE, STONE, TIN_INGOT, TIN_ORE, TNT,
+    TORCH, WATER, WOOD, WORKBENCH,
 };
 
 pub const HOTBAR_SIZE: usize = 9;
@@ -70,6 +71,18 @@ impl PlayerInventory {
             count: 2,
         });
         main[18] = Some(ItemStack { id: CHARCOAL, count: 32 });
+        main[19] = Some(ItemStack {
+            id: EJECTOR_UPGRADE,
+            count: 8,
+        });
+        main[20] = Some(ItemStack {
+            id: OVERCLOCKER_UPGRADE,
+            count: 8,
+        });
+        main[21] = Some(ItemStack {
+            id: ENERGY_STORAGE_UPGRADE,
+            count: 8,
+        });
 
         Self {
             hotbar,
