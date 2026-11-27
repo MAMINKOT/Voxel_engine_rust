@@ -23,8 +23,11 @@ use crate::inventory::{
 };
 use crate::render::texture::build_ui_item_icons;
 use crate::sim::energy_net::EnergyNetwork;
-use crate::sim::machines::{is_upgrade_item, RelativeSide, SideMode, UPGRADE_SLOT_COUNT};
+use crate::sim::machines::{
+    is_upgrade_item, RelativeSide, SideMode, UpgradeStats, UPGRADE_SLOT_COUNT,
+};
 use crate::state::AppState;
+use crate::ui::chat::SystemChat;
 use crate::ui::debug::{draw_debug_overlay, DebugInfo};
 use crate::ui::main_menu::{
     draw_loading_screen, draw_main_menu, draw_world_create, draw_world_select, MainMenuAction,
@@ -59,6 +62,7 @@ pub struct UiSystem {
     cursor_pos: Pos2,
     pub screen: UiScreen,
     pub debug_open: bool,
+    pub chat: SystemChat,
     nei_query: Option<(BlockId, NeiMode)>,
     #[allow(dead_code)]
     item_icons: HashMap<BlockId, TextureHandle>,
@@ -91,6 +95,7 @@ impl UiSystem {
             cursor_pos: Pos2::ZERO,
             screen: UiScreen::Closed,
             debug_open: false,
+            chat: SystemChat::new(),
             nei_query: None,
             item_icons,
         }
@@ -184,11 +189,13 @@ impl UiSystem {
             ..Default::default()
         };
 
+        self.chat.update(dt);
         let screen = self.screen;
         let cursor_pos = self.cursor_pos;
         let mut nei_query = self.nei_query;
         let mut menu_action = PauseMenuAction::None;
         let mut main_action = MainMenuAction::None;
+        let chat_ref = &self.chat;
 
         let full_output = self.ctx.run(raw_input, |ctx| {
             match app_state {
@@ -216,6 +223,7 @@ impl UiSystem {
                         draw_debug_overlay(ctx, info);
                     }
 
+                    chat_ref.draw(ctx);
                     draw_hud_hotbar(ctx, inventory);
 
                     match screen {
@@ -351,6 +359,25 @@ fn draw_slot_widget<F: Fn(BlockId) -> bool>(
     if let Some(stack) = *slot {
         let icon_rect = rect.shrink(6.0);
         draw_item_icon(ui.ctx(), painter, icon_rect, stack.id);
+        if let Some((stored_eu, max_eu)) = stack.battery_charge() {
+            let frac = (stored_eu as f32 / max_eu.max(1) as f32).clamp(0.0, 1.0);
+            let bar_bg = Rect::from_min_max(
+                Pos2::new(rect.min.x + 4.0, rect.max.y - 6.0),
+                Pos2::new(rect.max.x - 4.0, rect.max.y - 3.0),
+            );
+            painter.rect_filled(bar_bg, Rounding::same(1.0), Color32::from_rgb(20, 22, 28));
+            if frac > 0.0 {
+                let bar_fill = Rect::from_min_max(
+                    bar_bg.min,
+                    Pos2::new(bar_bg.min.x + bar_bg.width() * frac, bar_bg.max.y),
+                );
+                painter.rect_filled(
+                    bar_fill,
+                    Rounding::same(1.0),
+                    Color32::from_rgb(55, 225, 130),
+                );
+            }
+        }
         if stack.count > 1 {
             painter.text(
                 rect.right_bottom() - Vec2::new(4.0, 2.0),
@@ -377,10 +404,32 @@ fn draw_slot_widget<F: Fn(BlockId) -> bool>(
     }
 
     if let Some(stack) = *slot {
-        response.on_hover_text(format!("{} (x{})", block_name(stack.id), stack.count));
+        if let Some((stored_eu, max_eu)) = stack.battery_charge() {
+            response.on_hover_text(format!(
+                "{} (x{})\n⚡ Charge: {} / {} EU",
+                block_name(stack.id),
+                stack.count,
+                format_eu_thousands(stored_eu),
+                format_eu_thousands(max_eu)
+            ));
+        } else {
+            response.on_hover_text(format!("{} (x{})", block_name(stack.id), stack.count));
+        }
     } else if let Some(hint) = hint_label {
         response.on_hover_text(hint);
     }
+}
+
+fn format_eu_thousands(val: u64) -> String {
+    let s = val.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Draws a read-only recipe slot icon (clickable to jump to that item's recipe/usage in NEI).
@@ -626,7 +675,7 @@ fn draw_side_mode_button(
 }
 
 /// Draws the right-hand Side Configuration 6-button cross (Top, Bottom, Front, Back, Left, Right)
-/// and 4 vertical Upgrade card slots underneath.
+/// — unlocked ONLY when an `EjectorUpgrade` is installed in the 4 vertical Upgrade card slots underneath.
 fn draw_side_config_and_upgrades_panel(
     ui: &mut egui::Ui,
     pos: IVec3,
@@ -636,6 +685,7 @@ fn draw_side_config_and_upgrades_panel(
     let Some((mut sides, mut upgrades, facing)) = energy.machine_sides_and_upgrades(pos) else {
         return;
     };
+    let has_ejector = UpgradeStats::from_slots(&upgrades).has_ejector;
 
     ui.vertical(|ui| {
         ui.label(
@@ -646,32 +696,53 @@ fn draw_side_config_and_upgrades_panel(
         );
         ui.add_space(2.0);
 
-        // 3x3 cross of 24x24 square buttons:
-        //   [  ] [ T] [  ]
-        //   [ L] [ F] [ R]
-        //   [  ] [ B] [Bk]
-        let btn = 24.0;
-        let gap = 3.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(gap);
-            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Top);
-            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
-        });
-        ui.add_space(gap);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(gap);
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Left);
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Front);
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Right);
-        });
-        ui.add_space(gap);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(gap);
-            ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Bottom);
-            draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Back);
-        });
+        if has_ejector {
+            // 3x3 cross of 24x24 square buttons:
+            //   [  ] [ T] [  ]
+            //   [ L] [ F] [ R]
+            //   [  ] [ B] [Bk]
+            let btn = 24.0;
+            let gap = 3.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Top);
+                ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+            });
+            ui.add_space(gap);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Left);
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Front);
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Right);
+            });
+            ui.add_space(gap);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                ui.allocate_exact_size(Vec2::splat(btn), Sense::hover());
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Bottom);
+                draw_side_mode_button(ui, &mut sides, facing, RelativeSide::Back);
+            });
+        } else {
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(78.0, 54.0), Sense::hover());
+            ui.painter().rect(
+                rect,
+                Rounding::same(4.0),
+                Color32::from_rgb(32, 34, 40),
+                Stroke::new(1.0_f32, Color32::from_rgb(75, 78, 88)),
+            );
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "🔒 Ejector\nRequired",
+                FontId::proportional(10.5),
+                Color32::from_gray(145),
+            );
+            response.on_hover_text(
+                "Side I/O Configuration is locked.\nInsert an Ejector Upgrade card below to unlock side routing.",
+            );
+        }
 
         ui.add_space(8.0);
         ui.label(
@@ -1529,7 +1600,7 @@ fn draw_recipe_card(
                             ui.spacing_mut().item_spacing = Vec2::splat(3.0);
                             for c in 0..*width {
                                 let cell = inputs[r * *width + c]
-                                    .map(|id| ItemStack { id, count: 1 });
+                                    .map(|id| ItemStack::new(id, 1));
                                 draw_readonly_item_badge(ui, cell, 32.0, nei_query);
                             }
                         });
@@ -1557,7 +1628,7 @@ fn draw_recipe_card(
                 for &id in inputs {
                     draw_readonly_item_badge(
                         ui,
-                        Some(ItemStack { id, count: 1 }),
+                        Some(ItemStack::new(id, 1)),
                         32.0,
                         nei_query,
                     );
@@ -1585,10 +1656,7 @@ fn draw_recipe_card(
             ui.horizontal(|ui| {
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: *input_id,
-                        count: 1,
-                    }),
+                    Some(ItemStack::new(*input_id, 1)),
                     34.0,
                     nei_query,
                 );
@@ -1616,20 +1684,14 @@ fn draw_recipe_card(
             ui.horizontal(|ui| {
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: *input_a,
-                        count: *count_a,
-                    }),
+                    Some(ItemStack::new(*input_a, *count_a)),
                     34.0,
                     nei_query,
                 );
                 ui.label("+");
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: *input_b,
-                        count: *count_b,
-                    }),
+                    Some(ItemStack::new(*input_b, *count_b)),
                     34.0,
                     nei_query,
                 );
@@ -1656,10 +1718,7 @@ fn draw_recipe_card(
             ui.horizontal(|ui| {
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: *input_id,
-                        count: 1,
-                    }),
+                    Some(ItemStack::new(*input_id, 1)),
                     34.0,
                     nei_query,
                 );
@@ -1689,20 +1748,14 @@ fn draw_recipe_card(
             ui.horizontal(|ui| {
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: *input_id,
-                        count: *input_count,
-                    }),
+                    Some(ItemStack::new(*input_id, *input_count)),
                     32.0,
                     nei_query,
                 );
                 ui.label("+");
                 draw_readonly_item_badge(
                     ui,
-                    Some(ItemStack {
-                        id: COAL_ORE,
-                        count: *fuel_count,
-                    }),
+                    Some(ItemStack::new(COAL_ORE, *fuel_count)),
                     32.0,
                     nei_query,
                 );

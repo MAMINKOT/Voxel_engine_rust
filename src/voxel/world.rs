@@ -565,6 +565,60 @@ impl World {
         self.set_block(device, p, id)
     }
 
+    /// Validates and deploys a `3x3x4` Hollow-Core Primitive Blast Furnace rooted at `place_pos`
+    /// with horizontal `facing` (`0..=3`).
+    /// If any non-Air/non-foliage block obstructs the `3x3x4` area, returns `Err(chat_message)`
+    /// without placing any blocks.
+    pub fn deploy_blast_furnace_blueprint(
+        &mut self,
+        device: &wgpu::Device,
+        place_pos: IVec3,
+        facing: u8,
+    ) -> Result<IVec3, String> {
+        use crate::sim::multiblock::deployer::{plan_blast_furnace_deployment, DeployResult};
+
+        let chunks_ref = &self.chunks;
+        let plan = plan_blast_furnace_deployment(place_pos, facing, |p| {
+            block_in_chunks(chunks_ref, p)
+        });
+        match plan {
+            DeployResult::Blocked { chat_message, .. } => Err(chat_message),
+            DeployResult::Ready {
+                controller_pos,
+                placements,
+            } => {
+                let n = CHUNK_SIZE as i32;
+                let mut touched = Vec::with_capacity(placements.len());
+                for (p, target_id, block_facing) in placements {
+                    let coord = IVec3::new(p.x.div_euclid(n), p.y.div_euclid(n), p.z.div_euclid(n));
+                    let local = IVec3::new(p.x.rem_euclid(n), p.y.rem_euclid(n), p.z.rem_euclid(n));
+                    let Some(old) = self
+                        .chunks
+                        .get(&coord)
+                        .map(|c| c.get_block(local.x, local.y, local.z))
+                    else {
+                        continue;
+                    };
+                    if let Some(chunk) = self.chunks.get_mut(&coord) {
+                        chunk.set_meta(local.x, local.y, local.z, block_facing & 0x03);
+                        chunk.set_block(local.x, local.y, local.z, target_id);
+                        chunk.is_dirty = true;
+                    }
+                    self.energy.set_machine_facing(p, block_facing & 0x03);
+                    self.energy.on_block_changed(p, old, target_id);
+                    self.fluids.on_block_changed(p, target_id);
+                    self.explosions.on_block_changed(p, target_id);
+                    touched.push(p);
+                }
+                let chunks_ref = &self.chunks;
+                self.energy
+                    .refresh_multiblocks(|q| block_in_chunks(chunks_ref, q));
+                self.remesh_positions(device, &touched);
+                Ok(controller_pos)
+            }
+        }
+    }
+
     /// Edits one block, notifies the energy/fluid/explosion systems, spawns item drops when
     /// breaking, and re-meshes the affected chunk (plus neighbours within light radius).
     /// Returns `true` if the block was actually modified.

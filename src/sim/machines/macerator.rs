@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::crafting::RecipeRegistry;
 use crate::inventory::{ItemStack, MAIN_INV_SIZE, MAX_STACK};
-use crate::sim::machines::{MachineSides, UpgradeStats, UPGRADE_SLOT_COUNT};
+use crate::sim::machines::{
+    discharge_batteries_in_slots, MachineSides, UpgradeStats, BATTERY_IO_EU_PER_TICK,
+    UPGRADE_SLOT_COUNT,
+};
 use crate::voxel::blocks::BlockFace;
 
 pub const MACERATOR_MAX_EU: u32 = 1200;
@@ -142,6 +145,12 @@ impl Macerator {
         let stats = UpgradeStats::from_slots(&self.upgrades);
         self.max_eu = stats.effective_max_eu(MACERATOR_MAX_EU);
         self.stored_eu = self.stored_eu.min(self.max_eu);
+        discharge_batteries_in_slots(
+            &mut self.upgrades,
+            &mut self.stored_eu,
+            self.max_eu,
+            BATTERY_IO_EU_PER_TICK,
+        );
     }
 
     /// Advances ore crushing by 1 tick (base: `2 EU/t` for `300` ticks = `600 EU`,
@@ -151,6 +160,12 @@ impl Macerator {
         let stats = UpgradeStats::from_slots(&self.upgrades);
         self.max_eu = stats.effective_max_eu(MACERATOR_MAX_EU);
         self.stored_eu = self.stored_eu.min(self.max_eu);
+        discharge_batteries_in_slots(
+            &mut self.upgrades,
+            &mut self.stored_eu,
+            self.max_eu,
+            BATTERY_IO_EU_PER_TICK,
+        );
 
         let Some(in_stack) = self.input else {
             self.cook_progress = 0;

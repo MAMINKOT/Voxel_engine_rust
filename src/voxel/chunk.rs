@@ -62,7 +62,10 @@ pub const RED_STAINED_GLASS: BlockId = 47;
 pub const BLUE_STAINED_GLASS: BlockId = 48;
 pub const GREEN_STAINED_GLASS: BlockId = 49;
 pub const YELLOW_STAINED_GLASS: BlockId = 50;
-pub const TALL_GRASS: BlockId = 51;
+/// Step 20: Multiblock Blueprint Deployer (`BlockId = 51: BlastFurnaceBlueprintBlock`).
+pub const BLAST_FURNACE_BLUEPRINT: BlockId = 51;
+#[allow(dead_code)]
+pub const BLAST_FURNACE_BLUEPRINT_BLOCK: BlockId = 51;
 pub const ROSE: BlockId = 52;
 pub const DANDELION: BlockId = 53;
 pub const DEAD_BUSH: BlockId = 54;
@@ -88,8 +91,9 @@ pub const DARK_ASH: BlockId = 67;
 pub const EJECTOR_UPGRADE: BlockId = 68;
 pub const OVERCLOCKER_UPGRADE: BlockId = 69;
 pub const ENERGY_STORAGE_UPGRADE: BlockId = 70;
+pub const TALL_GRASS: BlockId = 71;
 
-pub const ALL_ITEMS: [BlockId; 70] = [
+pub const ALL_ITEMS: [BlockId; 71] = [
     STONE,
     GRANITE,
     DIORITE,
@@ -135,6 +139,7 @@ pub const ALL_ITEMS: [BlockId; 70] = [
     MACERATOR,
     FIREBRICK,
     BLAST_FURNACE_CONTROLLER,
+    BLAST_FURNACE_BLUEPRINT,
     CRUSHED_IRON_ORE,
     CRUSHED_COPPER_ORE,
     CRUSHED_TIN_ORE,
@@ -314,6 +319,7 @@ pub fn is_placeable(id: BlockId) -> bool {
             | MACERATOR
             | FIREBRICK
             | BLAST_FURNACE_CONTROLLER
+            | BLAST_FURNACE_BLUEPRINT
             | BATBOX
             | CHEST
             | WORKBENCH
@@ -419,6 +425,7 @@ pub fn block_name(id: BlockId) -> &'static str {
         MACERATOR => "Macerator",
         FIREBRICK => "Firebrick",
         BLAST_FURNACE_CONTROLLER => "Blast Furnace Controller",
+        BLAST_FURNACE_BLUEPRINT => "Blast Furnace Blueprint (3x3x4 Deployer)",
         CRUSHED_IRON_ORE => "Crushed Iron Ore",
         CRUSHED_COPPER_ORE => "Crushed Copper Ore",
         CRUSHED_TIN_ORE => "Crushed Tin Ore",
@@ -496,6 +503,7 @@ pub fn block_color(id: BlockId) -> [f32; 3] {
         MACERATOR => [0.52, 0.54, 0.58],
         FIREBRICK => [0.74, 0.58, 0.36],
         BLAST_FURNACE_CONTROLLER => [0.62, 0.48, 0.34],
+        BLAST_FURNACE_BLUEPRINT => [0.22, 0.52, 0.92],
         CRUSHED_IRON_ORE => [0.62, 0.48, 0.40],
         CRUSHED_COPPER_ORE => [0.80, 0.46, 0.26],
         CRUSHED_TIN_ORE => [0.70, 0.76, 0.80],

@@ -340,11 +340,14 @@ impl ViewmodelRenderer {
     }
 }
 
-/// Computes horizontal & vertical viewmodel bob displacement: `sin(walk_distance * 8.0) * 0.02`.
+/// Viewmodel bobbing amplitude (`0.0` = static, rock-steady hand without camera shake).
+pub const BOBBING_AMPLITUDE: f32 = 0.0;
+
+/// Computes horizontal & vertical viewmodel bob displacement (disabled: `BOBBING_AMPLITUDE = 0.0`).
 #[inline]
 pub fn compute_walk_bob(walk_distance: f32) -> (f32, f32) {
-    let bob = (walk_distance * 8.0).sin() * 0.02;
-    let sway = (walk_distance * 4.0).sin() * 0.015;
+    let bob = (walk_distance * 8.0).sin() * BOBBING_AMPLITUDE;
+    let sway = (walk_distance * 4.0).sin() * BOBBING_AMPLITUDE;
     (sway, bob)
 }
 

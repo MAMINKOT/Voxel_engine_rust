@@ -31,6 +31,7 @@ use crate::render::pipeline::{
     create_render_pipeline, create_scene_env_bind_group, create_scene_env_bind_group_layout,
     create_sky_pipeline, create_translucent_pipeline, DepthTexture,
 };
+use crate::render::player_mesh::PlayerMeshRenderer;
 use crate::render::postprocess::PostProcessor;
 use crate::render::shadows::ShadowRenderer;
 use crate::render::sky::SkyState;
@@ -42,11 +43,14 @@ use crate::save::{
     pack_inventory, sanitize_folder_name, save_world, unpack_inventory, WorldMeta,
 };
 use crate::sim::energy_net::TICK_DT;
+use crate::sim::multiblock::deployer::DEPLOY_SUCCESS_MESSAGE;
 use crate::state::AppState;
 use crate::ui::debug::DebugInfo;
 use crate::ui::main_menu::{MainMenuAction, MainMenuState};
 use crate::ui::menu::{GraphicsSettings, PauseMenuAction, ShadowQuality};
-use crate::voxel::chunk::{is_fluid, is_placeable, AIR, FIRE, LIGHTER, TNT, WATER};
+use crate::voxel::chunk::{
+    is_fluid, is_placeable, AIR, BLAST_FURNACE_BLUEPRINT, FIRE, LIGHTER, TNT, WATER,
+};
 use crate::voxel::raycast::{raycast_blocks, RaycastHit};
 use crate::voxel::world::World;
 
@@ -101,6 +105,7 @@ struct GpuState {
     camera_bind_group: wgpu::BindGroup,
     world: World,
     overlay: OverlayRenderer,
+    player_mesh: PlayerMeshRenderer,
     viewmodel: ViewmodelRenderer,
     ui: UiSystem,
 }
@@ -542,6 +547,27 @@ impl Engine {
                         } else {
                             2
                         };
+
+                        // Step 20: Multiblock Blueprint Deployer (`BLAST_FURNACE_BLUEPRINT`, ID = 51)
+                        if stack.id == BLAST_FURNACE_BLUEPRINT {
+                            match self.gpu.world.deploy_blast_furnace_blueprint(
+                                &self.gpu.device,
+                                pos,
+                                facing,
+                            ) {
+                                Ok(_) => {
+                                    self.inventory.take_one_selected();
+                                    self.gpu.ui.chat.success(DEPLOY_SUCCESS_MESSAGE);
+                                    self.refresh_title();
+                                }
+                                Err(err_msg) => {
+                                    // Preserve blueprint item in player's hotbar and report obstacle in red HUD chat
+                                    self.gpu.ui.chat.error(err_msg);
+                                }
+                            }
+                            return;
+                        }
+
                         if can_occupy
                             && self.gpu.world.set_block_with_facing(
                                 &self.gpu.device,
@@ -678,6 +704,14 @@ impl Engine {
         let clear_color = self.sky.clear_color();
         let player_pos = self.player.position();
         let render_dist = self.settings.render_distance_chunks;
+        let eye_light = self.gpu.world.light_at(eye_cell);
+        self.gpu.player_mesh.update(
+            &self.gpu.queue,
+            player_pos,
+            self.camera.yaw,
+            self.player.walk_distance(),
+            eye_light,
+        );
 
         let output = self.gpu.surface.get_current_texture()?;
         let view = output
@@ -709,6 +743,9 @@ impl Engine {
             self.gpu
                 .world
                 .draw_opaque(&mut shadow_pass, player_pos, render_dist);
+            if self.app_state == AppState::InGame {
+                self.gpu.player_mesh.draw_shadow(&mut shadow_pass);
+            }
         }
 
         // 2. HDR Sky + Opaque Voxel Pass (`Rgba16Float` + `depth_texture`)
@@ -740,13 +777,16 @@ impl Engine {
             pass.set_bind_group(0, &self.gpu.camera_bind_group, &[]);
             pass.draw(0..15, 0..1);
 
-            // 2b. Opaque geometry pass (terrain, machines, cables, torches, drops, primed TNT)
+            // 2b. Opaque geometry pass (terrain, machines, cables, torches, drops, primed TNT + 1st-person player body)
             pass.set_pipeline(&self.gpu.render_pipeline);
             pass.set_bind_group(0, &self.gpu.camera_bind_group, &[]);
             pass.set_bind_group(1, &self.gpu.scene_env_bg, &[]);
             self.gpu
                 .world
                 .draw_opaque(&mut pass, player_pos, render_dist);
+            if self.app_state == AppState::InGame {
+                self.gpu.player_mesh.draw_first_person(&mut pass);
+            }
         }
 
         // 3. Copy opaque depth buffer to `scene_depth_copy` for Water Depth Fade & God Rays
@@ -1077,6 +1117,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
 
     let world = World::generate(&device);
     let overlay = OverlayRenderer::new(&device, format, &cam_bgl, size.width.max(1), size.height.max(1));
+    let player_mesh = PlayerMeshRenderer::new(&device);
     let viewmodel = ViewmodelRenderer::new(&device, &scene_env_bgl);
     let ui = UiSystem::new(&device, format);
 
@@ -1100,6 +1141,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
         camera_bind_group,
         world,
         overlay,
+        player_mesh,
         viewmodel,
         ui,
     }

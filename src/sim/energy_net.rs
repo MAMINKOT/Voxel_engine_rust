@@ -18,7 +18,8 @@ use crate::sim::machines::macerator::{
     try_eject_into_chest_slots, Macerator, MACERATOR_MAX_IN_EU_PER_TICK,
 };
 use crate::sim::machines::{
-    MachineSides, UpgradeStats, SIDE_OFFSETS, UPGRADE_SLOT_COUNT,
+    charge_batteries_in_slots, discharge_batteries_in_slots, MachineSides, UpgradeStats,
+    BATTERY_IO_EU_PER_TICK, SIDE_OFFSETS, UPGRADE_SLOT_COUNT,
 };
 use crate::sim::multiblock::PrimitiveBlastFurnace;
 use crate::voxel::chunk::{
@@ -105,6 +106,12 @@ impl Generator {
             self.burn_ticks -= 1;
             self.stored_eu = (self.stored_eu + GEN_GENERATE_EU_PER_TICK).min(self.max_eu);
         }
+        // Charge any portable battery (`EnergyStorageUpgrade`) inserted into the generator's upgrade slots
+        charge_batteries_in_slots(
+            &mut self.upgrades,
+            &mut self.stored_eu,
+            BATTERY_IO_EU_PER_TICK,
+        );
         self.is_active = self.burn_ticks > 0;
     }
 }
@@ -151,6 +158,12 @@ impl Furnace {
         let stats = UpgradeStats::from_slots(&self.upgrades);
         self.max_eu = stats.effective_max_eu(FURNACE_MAX_EU);
         self.stored_eu = self.stored_eu.min(self.max_eu);
+        discharge_batteries_in_slots(
+            &mut self.upgrades,
+            &mut self.stored_eu,
+            self.max_eu,
+            BATTERY_IO_EU_PER_TICK,
+        );
 
         let Some(in_stack) = self.input else {
             self.cook_progress = 0;
@@ -238,6 +251,12 @@ impl AlloySmelter {
         let stats = UpgradeStats::from_slots(&self.upgrades);
         self.max_eu = stats.effective_max_eu(ALLOY_MAX_EU);
         self.stored_eu = self.stored_eu.min(self.max_eu);
+        discharge_batteries_in_slots(
+            &mut self.upgrades,
+            &mut self.stored_eu,
+            self.max_eu,
+            BATTERY_IO_EU_PER_TICK,
+        );
 
         let Some((use_a, use_b, recipe_out, cook_ticks)) =
             recipes.match_alloy(self.input_a, self.input_b)
@@ -981,6 +1000,17 @@ impl EnergyNetwork {
 
         for &b_pos in &net.batboxes {
             if let Some(Machine::BatBox(b)) = machines.get_mut(&b_pos) {
+                if let Some(mut slot_item) = b.charge_slot {
+                    let mut arr = [Some(slot_item)];
+                    charge_batteries_in_slots(&mut arr, &mut b.stored_eu, BATTERY_IO_EU_PER_TICK);
+                    slot_item = arr[0].unwrap();
+                    b.charge_slot = Some(slot_item);
+                }
+                charge_batteries_in_slots(
+                    &mut b.upgrades,
+                    &mut b.stored_eu,
+                    BATTERY_IO_EU_PER_TICK,
+                );
                 b.is_active = b.stored_eu > 0;
             }
         }
@@ -1114,7 +1144,7 @@ impl EnergyNetwork {
     ) -> Option<(Option<ItemStack>, u32, u32, u32, u32)> {
         match self.machines.get(&pos)? {
             Machine::Generator(g) => {
-                let fuel = (g.fuel > 0).then_some(ItemStack { id: COAL_ORE, count: g.fuel });
+                let fuel = (g.fuel > 0).then_some(ItemStack::new(COAL_ORE, g.fuel));
                 Some((fuel, g.burn_ticks, COAL_BURN_TICKS, g.stored_eu, g.max_eu))
             }
             _ => None,
@@ -1326,7 +1356,7 @@ impl EnergyNetwork {
         u32,
     )> {
         let sf = self.simple_furnaces.get(&pos)?;
-        let fuel = (sf.fuel > 0).then_some(ItemStack { id: COAL_ORE, count: sf.fuel });
+        let fuel = (sf.fuel > 0).then_some(ItemStack::new(COAL_ORE, sf.fuel));
         Some((
             sf.input,
             fuel,
@@ -1503,7 +1533,7 @@ impl EnergyNetwork {
             Some(Machine::Furnace(f)) => {
                 match &mut f.input {
                     None => {
-                        f.input = Some(ItemStack { id: item, count: 1 });
+                        f.input = Some(ItemStack::new(item, 1));
                         true
                     }
                     Some(s) if s.id == item && s.count < MAX_ITEMS => {
@@ -1595,8 +1625,8 @@ mod tests {
         net.insert_item(IVec3::new(1, 0, 0), COAL_ORE);
         net.set_alloy_slots(
             IVec3::new(3, 0, 0),
-            Some(ItemStack { id: COPPER_INGOT, count: 3 }),
-            Some(ItemStack { id: TIN_INGOT, count: 1 }),
+            Some(ItemStack::new(COPPER_INGOT, 3)),
+            Some(ItemStack::new(TIN_INGOT, 1)),
             None,
         );
 
@@ -1613,15 +1643,15 @@ mod tests {
         place(&mut net, p, SIMPLE_FURNACE);
         net.set_simple_furnace_slots(
             p,
-            Some(ItemStack { id: COPPER_ORE, count: 1 }),
-            Some(ItemStack { id: COAL_ORE, count: 1 }),
+            Some(ItemStack::new(COPPER_ORE, 1)),
+            Some(ItemStack::new(COAL_ORE, 1)),
             None,
         );
         for _ in 0..105 {
             net.tick();
         }
         let (_, _, out, _, _, _, _) = net.simple_furnace_ui_data(p).unwrap();
-        assert_eq!(out, Some(ItemStack { id: COPPER_INGOT, count: 1 }));
+        assert_eq!(out, Some(ItemStack::new(COPPER_INGOT, 1)));
     }
 
     #[test]
@@ -1636,10 +1666,10 @@ mod tests {
         place(&mut net, mac_pos, MACERATOR);
         place(&mut net, chest_pos, CHEST);
 
-        net.set_generator_fuel(gen_pos, Some(ItemStack { id: COAL_ORE, count: 4 }));
+        net.set_generator_fuel(gen_pos, Some(ItemStack::new(COAL_ORE, 4)));
         net.set_macerator_slots(
             mac_pos,
-            Some(ItemStack { id: IRON_ORE, count: 1 }),
+            Some(ItemStack::new(IRON_ORE, 1)),
             None,
         );
 
@@ -1651,13 +1681,7 @@ mod tests {
         let (_, mac_out, _, _, _, _) = net.macerator_ui_data(mac_pos).unwrap();
         assert_eq!(mac_out, None);
         let chest_slots = net.chest_slots_mut(chest_pos).unwrap();
-        assert_eq!(
-            chest_slots[0],
-            Some(ItemStack {
-                id: CRUSHED_IRON_ORE,
-                count: 2
-            })
-        );
+        assert_eq!(chest_slots[0], Some(ItemStack::new(CRUSHED_IRON_ORE, 2)));
     }
 
     #[test]
@@ -1681,27 +1705,18 @@ mod tests {
         let (mut sides, mut upgrades, facing) = net.machine_sides_and_upgrades(mac_pos).unwrap();
         sides.set_relative(RelativeSide::Bottom, facing, SideMode::Disabled);
         sides.modes[SIDE_EAST] = SideMode::Output;
-        upgrades[0] = Some(ItemStack {
-            id: EJECTOR_UPGRADE,
-            count: 1,
-        });
-        upgrades[1] = Some(ItemStack {
-            id: OVERCLOCKER_UPGRADE,
-            count: 2,
-        });
-        upgrades[2] = Some(ItemStack {
-            id: ENERGY_STORAGE_UPGRADE,
-            count: 1,
-        });
+        upgrades[0] = Some(ItemStack::new(EJECTOR_UPGRADE, 1));
+        upgrades[1] = Some(ItemStack::new(OVERCLOCKER_UPGRADE, 2));
+        upgrades[2] = Some(ItemStack::new(ENERGY_STORAGE_UPGRADE, 1));
         net.set_machine_sides_and_upgrades(mac_pos, sides, upgrades);
 
         let (_, _, _, _, _, max_eu) = net.macerator_ui_data(mac_pos).unwrap();
         assert_eq!(max_eu, 1200 + 10_000);
 
-        net.set_generator_fuel(gen_pos, Some(ItemStack { id: COAL_ORE, count: 4 }));
+        net.set_generator_fuel(gen_pos, Some(ItemStack::new(COAL_ORE, 4)));
         net.set_macerator_slots(
             mac_pos,
-            Some(ItemStack { id: IRON_ORE, count: 1 }),
+            Some(ItemStack::new(IRON_ORE, 1)),
             None,
         );
 
@@ -1713,12 +1728,55 @@ mod tests {
         let (_, mac_out, _, _, _, _) = net.macerator_ui_data(mac_pos).unwrap();
         assert_eq!(mac_out, None);
         let chest_slots = net.chest_slots_mut(east_chest_pos).unwrap();
-        assert_eq!(
-            chest_slots[0],
-            Some(ItemStack {
-                id: CRUSHED_IRON_ORE,
-                count: 2
-            })
+        assert_eq!(chest_slots[0], Some(ItemStack::new(CRUSHED_IRON_ORE, 2)));
+    }
+
+    #[test]
+    fn portable_battery_charges_in_generator_and_powers_standalone_furnace() {
+        use crate::voxel::chunk::ENERGY_STORAGE_UPGRADE;
+
+        let mut net = EnergyNetwork::new();
+        let gen_pos = IVec3::new(0, 0, 0);
+        let remote_furnace_pos = IVec3::new(50, 0, 50); // Not connected to any cable or generator!
+        place(&mut net, gen_pos, COAL_GENERATOR);
+        place(&mut net, remote_furnace_pos, ELECTRIC_FURNACE);
+
+        // 1. Insert an empty portable battery into the Coal Generator's upgrade slot
+        let (gen_sides, mut gen_upgrades, _) = net.machine_sides_and_upgrades(gen_pos).unwrap();
+        gen_upgrades[0] = Some(ItemStack::new(ENERGY_STORAGE_UPGRADE, 1));
+        net.set_machine_sides_and_upgrades(gen_pos, gen_sides, gen_upgrades);
+        net.set_generator_fuel(gen_pos, Some(ItemStack::new(COAL_ORE, 2)));
+
+        for _ in 0..1000 {
+            net.tick();
+        }
+
+        // Pull the charged portable battery out of the generator
+        let (_, mut gen_upgrades, _) = net.machine_sides_and_upgrades(gen_pos).unwrap();
+        let charged_battery = gen_upgrades[0].take().unwrap();
+        assert_eq!(charged_battery.battery_charge(), Some((10_000, 10_000)));
+
+        // 2. Carry the charged battery to the standalone Electric Furnace (50m away, 0 cables)
+        let (f_sides, mut f_upgrades, _) =
+            net.machine_sides_and_upgrades(remote_furnace_pos).unwrap();
+        f_upgrades[0] = Some(charged_battery);
+        net.set_machine_sides_and_upgrades(remote_furnace_pos, f_sides, f_upgrades);
+        net.set_furnace_slots(
+            remote_furnace_pos,
+            Some(ItemStack::new(COPPER_ORE, 1)),
+            None,
         );
+
+        for _ in 0..105 {
+            net.tick();
+        }
+
+        // The standalone furnace smelted the Copper Ore using energy from the portable battery!
+        assert_eq!(net.take_output(remote_furnace_pos), 1);
+        let (_, f_upgrades_after, _) =
+            net.machine_sides_and_upgrades(remote_furnace_pos).unwrap();
+        let (rem_eu, max_eu) = f_upgrades_after[0].unwrap().battery_charge().unwrap();
+        assert!(rem_eu < 10_000);
+        assert_eq!(max_eu, 10_000);
     }
 }

@@ -1,15 +1,16 @@
 // Universal Recipe Registry supporting 2x2 / 3x3 Shaped & Shapeless Crafting,
 // Smelting (Stone Furnace & Electric Furnace), and Dual-Input Alloying (Alloy Smelter).
 
-use crate::inventory::ItemStack;
+use crate::inventory::{default_meta_for_item, ItemMeta, ItemStack};
 use crate::voxel::chunk::{
-    ACACIA_PLANKS, ALLOY_SMELTER, BATBOX, BIRCH_PLANKS, BLAST_FURNACE_CONTROLLER, BOOKSHELF,
-    BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, CHEST, COAL_GENERATOR, COAL_ORE, COBBLESTONE,
-    COPPER_DUST, COPPER_INGOT, COPPER_ORE, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE,
-    DARK_ASH, DARK_OAK_PLANKS, DIRT, EJECTOR_UPGRADE, ELECTRIC_FURNACE, ENERGY_STORAGE_UPGRADE,
-    FIREBRICK, GRASS, IRON_DUST, IRON_INGOT, IRON_ORE, JUNGLE_PLANKS, LIGHTER, MACERATOR,
-    OAK_PLANKS, OVERCLOCKER_UPGRADE, PURPLE_STAINED_GLASS, SAND, SANDSTONE, SIMPLE_FURNACE,
-    SPRUCE_PLANKS, STEEL_INGOT, STONE, TIN_DUST, TIN_INGOT, TIN_ORE, TNT, TORCH, WOOD, WORKBENCH,
+    ACACIA_PLANKS, ALLOY_SMELTER, BATBOX, BIRCH_PLANKS, BLAST_FURNACE_BLUEPRINT,
+    BLAST_FURNACE_CONTROLLER, BOOKSHELF, BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, CHEST,
+    COAL_GENERATOR, COAL_ORE, COBBLESTONE, COPPER_DUST, COPPER_INGOT, COPPER_ORE,
+    CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE, DARK_ASH, DARK_OAK_PLANKS, DIRT,
+    EJECTOR_UPGRADE, ELECTRIC_FURNACE, ENERGY_STORAGE_UPGRADE, FIREBRICK, GRASS, IRON_DUST,
+    IRON_INGOT, IRON_ORE, JUNGLE_PLANKS, LIGHTER, MACERATOR, OAK_PLANKS, OVERCLOCKER_UPGRADE,
+    PURPLE_STAINED_GLASS, SAND, SANDSTONE, SIMPLE_FURNACE, SPRUCE_PLANKS, STEEL_INGOT, STONE,
+    TIN_DUST, TIN_INGOT, TIN_ORE, TNT, TORCH, WOOD, WORKBENCH,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,14 +99,14 @@ impl RecipeRegistry {
                 width: 2,
                 height: 2,
                 inputs: vec![Some(WOOD), Some(WOOD), Some(WOOD), Some(WOOD)],
-                output: ItemStack { id: WORKBENCH, count: 1 },
+                output: ItemStack { id: WORKBENCH, count: 1, metadata: ItemMeta::None },
             },
             // 4 Stone -> 1 Workbench
             Recipe::CraftingShaped {
                 width: 2,
                 height: 2,
                 inputs: vec![Some(STONE), Some(STONE), Some(STONE), Some(STONE)],
-                output: ItemStack { id: WORKBENCH, count: 1 },
+                output: ItemStack { id: WORKBENCH, count: 1, metadata: ItemMeta::None },
             },
             // 2 Coal + 2 Dirt checkerboard -> 2 TNT
             Recipe::CraftingShaped {
@@ -115,40 +116,40 @@ impl RecipeRegistry {
                     Some(COAL_ORE), Some(DIRT),
                     Some(DIRT),     Some(COAL_ORE),
                 ],
-                output: ItemStack { id: TNT, count: 2 },
+                output: ItemStack { id: TNT, count: 2, metadata: ItemMeta::None },
             },
             // 1 Oak Log -> 4 Oak Planks
             Recipe::CraftingShapeless {
                 inputs: vec![WOOD],
-                output: ItemStack { id: OAK_PLANKS, count: 4 },
+                output: ItemStack { id: OAK_PLANKS, count: 4, metadata: ItemMeta::None },
             },
             // Planks variants (craftable from Oak Planks + Stone/Sand/Coal/Iron dyes/variants)
             Recipe::CraftingShapeless {
                 inputs: vec![OAK_PLANKS, SAND],
-                output: ItemStack { id: BIRCH_PLANKS, count: 2 },
+                output: ItemStack { id: BIRCH_PLANKS, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![OAK_PLANKS, DIRT],
-                output: ItemStack { id: SPRUCE_PLANKS, count: 2 },
+                output: ItemStack { id: SPRUCE_PLANKS, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![OAK_PLANKS, COBBLESTONE],
-                output: ItemStack { id: JUNGLE_PLANKS, count: 2 },
+                output: ItemStack { id: JUNGLE_PLANKS, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![OAK_PLANKS, COPPER_INGOT],
-                output: ItemStack { id: ACACIA_PLANKS, count: 2 },
+                output: ItemStack { id: ACACIA_PLANKS, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![OAK_PLANKS, COAL_ORE],
-                output: ItemStack { id: DARK_OAK_PLANKS, count: 2 },
+                output: ItemStack { id: DARK_OAK_PLANKS, count: 2, metadata: ItemMeta::None },
             },
             // 4 Sand -> 1 Sandstone
             Recipe::CraftingShaped {
                 width: 2,
                 height: 2,
                 inputs: vec![Some(SAND), Some(SAND), Some(SAND), Some(SAND)],
-                output: ItemStack { id: SANDSTONE, count: 1 },
+                output: ItemStack { id: SANDSTONE, count: 1, metadata: ItemMeta::None },
             },
             // 6 Oak Planks + 3 Dirt/Paper -> 1 Bookshelf
             Recipe::CraftingShaped {
@@ -159,14 +160,14 @@ impl RecipeRegistry {
                     Some(SAND),       Some(SAND),       Some(SAND),
                     Some(OAK_PLANKS), Some(OAK_PLANKS), Some(OAK_PLANKS),
                 ],
-                output: ItemStack { id: BOOKSHELF, count: 1 },
+                output: ItemStack { id: BOOKSHELF, count: 1, metadata: ItemMeta::None },
             },
             // 2 Dirt + 2 Stone -> 1 Storage Chest (compact 2x2 recipe)
             Recipe::CraftingShaped {
                 width: 2,
                 height: 2,
                 inputs: vec![Some(DIRT), Some(DIRT), Some(STONE), Some(STONE)],
-                output: ItemStack { id: CHEST, count: 1 },
+                output: ItemStack { id: CHEST, count: 1, metadata: ItemMeta::None },
             },
             // ── 3x3 Shaped Crafting (Workbench) ─────────────────────────────
             // 8 Dirt ring -> 1 Storage Chest
@@ -178,7 +179,7 @@ impl RecipeRegistry {
                     Some(DIRT), None,       Some(DIRT),
                     Some(DIRT), Some(DIRT), Some(DIRT),
                 ],
-                output: ItemStack { id: CHEST, count: 1 },
+                output: ItemStack { id: CHEST, count: 1, metadata: ItemMeta::None },
             },
             // 8 Stone ring -> 1 Stone Furnace (Simple Furnace)
             Recipe::CraftingShaped {
@@ -189,14 +190,14 @@ impl RecipeRegistry {
                     Some(STONE), None,        Some(STONE),
                     Some(STONE), Some(STONE), Some(STONE),
                 ],
-                output: ItemStack { id: SIMPLE_FURNACE, count: 1 },
+                output: ItemStack { id: SIMPLE_FURNACE, count: 1, metadata: ItemMeta::None },
             },
             // 3 Copper Ingots in a row -> 6 Copper Cables
             Recipe::CraftingShaped {
                 width: 3,
                 height: 1,
                 inputs: vec![Some(COPPER_INGOT), Some(COPPER_INGOT), Some(COPPER_INGOT)],
-                output: ItemStack { id: CABLE, count: 6 },
+                output: ItemStack { id: CABLE, count: 6, metadata: ItemMeta::None },
             },
             // Coal Generator: Stone corners, Copper sides, Coal top, Stone Furnace center, Cable bottom
             Recipe::CraftingShaped {
@@ -207,7 +208,7 @@ impl RecipeRegistry {
                     Some(COPPER_INGOT), Some(SIMPLE_FURNACE), Some(COPPER_INGOT),
                     Some(STONE),        Some(CABLE),          Some(STONE),
                 ],
-                output: ItemStack { id: COAL_GENERATOR, count: 1 },
+                output: ItemStack { id: COAL_GENERATOR, count: 1, metadata: ItemMeta::None },
             },
             // Electric Furnace: Copper Ingots + Cables around a Stone Furnace
             Recipe::CraftingShaped {
@@ -218,7 +219,7 @@ impl RecipeRegistry {
                     Some(CABLE),        Some(SIMPLE_FURNACE), Some(CABLE),
                     Some(COPPER_INGOT), Some(CABLE),          Some(COPPER_INGOT),
                 ],
-                output: ItemStack { id: ELECTRIC_FURNACE, count: 1 },
+                output: ItemStack { id: ELECTRIC_FURNACE, count: 1, metadata: ItemMeta::None },
             },
             // Alloy Smelter: Bronze/Copper + Electric Furnace + Stone Furnace + Cables
             Recipe::CraftingShaped {
@@ -229,7 +230,7 @@ impl RecipeRegistry {
                     Some(COPPER_INGOT), Some(SIMPLE_FURNACE),   Some(COPPER_INGOT),
                     Some(CABLE),        Some(CABLE),            Some(CABLE),
                 ],
-                output: ItemStack { id: ALLOY_SMELTER, count: 1 },
+                output: ItemStack { id: ALLOY_SMELTER, count: 1, metadata: ItemMeta::None },
             },
             // BatBox (40,000 EU): Cables + Copper Ingots + Coal + Stone casing
             Recipe::CraftingShaped {
@@ -240,120 +241,120 @@ impl RecipeRegistry {
                     Some(COPPER_INGOT), Some(COAL_ORE), Some(COPPER_INGOT),
                     Some(STONE),        Some(CABLE),    Some(STONE),
                 ],
-                output: ItemStack { id: BATBOX, count: 1 },
+                output: ItemStack { id: BATBOX, count: 1, metadata: ItemMeta::None },
             },
             // ── Shapeless Crafting ──────────────────────────────────────────
             Recipe::CraftingShapeless {
                 inputs: vec![COAL_ORE, WOOD],
-                output: ItemStack { id: TORCH, count: 4 },
+                output: ItemStack { id: TORCH, count: 4, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![STONE, STONE, COAL_ORE],
-                output: ItemStack { id: PURPLE_STAINED_GLASS, count: 4 },
+                output: ItemStack { id: PURPLE_STAINED_GLASS, count: 4, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![IRON_INGOT, STONE],
-                output: ItemStack { id: LIGHTER, count: 1 },
+                output: ItemStack { id: LIGHTER, count: 1, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![DIRT, GRASS],
-                output: ItemStack { id: GRASS, count: 2 },
+                output: ItemStack { id: GRASS, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShapeless {
                 inputs: vec![BRONZE_INGOT],
-                output: ItemStack { id: CABLE, count: 4 },
+                output: ItemStack { id: CABLE, count: 4, metadata: ItemMeta::None },
             },
             // ── Smelting (Stone Furnace & Electric Furnace) ─────────────────
             Recipe::Smelting {
                 input_id: COPPER_ORE,
-                output: ItemStack { id: COPPER_INGOT, count: 1 },
+                output: ItemStack { id: COPPER_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 100,
             },
             Recipe::Smelting {
                 input_id: TIN_ORE,
-                output: ItemStack { id: TIN_INGOT, count: 1 },
+                output: ItemStack { id: TIN_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 100,
             },
             Recipe::Smelting {
                 input_id: IRON_ORE,
-                output: ItemStack { id: IRON_INGOT, count: 1 },
+                output: ItemStack { id: IRON_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 120,
             },
             Recipe::Smelting {
                 input_id: COBBLESTONE,
-                output: ItemStack { id: STONE, count: 1 },
+                output: ItemStack { id: STONE, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 80,
             },
             // Step 18: crushed ores & dusts smelt 1:1 into ingots (the Macerator already doubled them)
             Recipe::Smelting {
                 input_id: CRUSHED_IRON_ORE,
-                output: ItemStack { id: IRON_INGOT, count: 1 },
+                output: ItemStack { id: IRON_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 100,
             },
             Recipe::Smelting {
                 input_id: CRUSHED_COPPER_ORE,
-                output: ItemStack { id: COPPER_INGOT, count: 1 },
+                output: ItemStack { id: COPPER_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 80,
             },
             Recipe::Smelting {
                 input_id: CRUSHED_TIN_ORE,
-                output: ItemStack { id: TIN_INGOT, count: 1 },
+                output: ItemStack { id: TIN_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 80,
             },
             Recipe::Smelting {
                 input_id: IRON_DUST,
-                output: ItemStack { id: IRON_INGOT, count: 1 },
+                output: ItemStack { id: IRON_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 80,
             },
             Recipe::Smelting {
                 input_id: COPPER_DUST,
-                output: ItemStack { id: COPPER_INGOT, count: 1 },
+                output: ItemStack { id: COPPER_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 60,
             },
             Recipe::Smelting {
                 input_id: TIN_DUST,
-                output: ItemStack { id: TIN_INGOT, count: 1 },
+                output: ItemStack { id: TIN_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 60,
             },
             Recipe::Smelting {
                 input_id: BRONZE_DUST,
-                output: ItemStack { id: BRONZE_INGOT, count: 1 },
+                output: ItemStack { id: BRONZE_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 80,
             },
             Recipe::Smelting {
                 input_id: WOOD,
-                output: ItemStack { id: CHARCOAL, count: 1 },
+                output: ItemStack { id: CHARCOAL, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 160,
             },
             // ── Macerator (ore doubling: 300 ticks @ 2 EU/t = 600 EU per ore) ──
             Recipe::Macerating {
                 input_id: IRON_ORE,
-                output: ItemStack { id: CRUSHED_IRON_ORE, count: 2 },
+                output: ItemStack { id: CRUSHED_IRON_ORE, count: 2, metadata: ItemMeta::None },
                 cook_time_ticks: 300,
             },
             Recipe::Macerating {
                 input_id: COPPER_ORE,
-                output: ItemStack { id: CRUSHED_COPPER_ORE, count: 2 },
+                output: ItemStack { id: CRUSHED_COPPER_ORE, count: 2, metadata: ItemMeta::None },
                 cook_time_ticks: 300,
             },
             Recipe::Macerating {
                 input_id: TIN_ORE,
-                output: ItemStack { id: CRUSHED_TIN_ORE, count: 2 },
+                output: ItemStack { id: CRUSHED_TIN_ORE, count: 2, metadata: ItemMeta::None },
                 cook_time_ticks: 300,
             },
             Recipe::Macerating {
                 input_id: CRUSHED_IRON_ORE,
-                output: ItemStack { id: IRON_DUST, count: 1 },
+                output: ItemStack { id: IRON_DUST, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 150,
             },
             Recipe::Macerating {
                 input_id: CRUSHED_COPPER_ORE,
-                output: ItemStack { id: COPPER_DUST, count: 1 },
+                output: ItemStack { id: COPPER_DUST, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 150,
             },
             Recipe::Macerating {
                 input_id: CRUSHED_TIN_ORE,
-                output: ItemStack { id: TIN_DUST, count: 1 },
+                output: ItemStack { id: TIN_DUST, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 150,
             },
             // ── Primitive Blast Furnace (multiblock): 1 Iron Ingot + 2 Coal/Charcoal ──
@@ -361,20 +362,20 @@ impl RecipeRegistry {
                 input_id: IRON_INGOT,
                 input_count: 1,
                 fuel_count: 2,
-                output: ItemStack { id: STEEL_INGOT, count: 1 },
-                byproduct: Some(ItemStack { id: DARK_ASH, count: 1 }),
+                output: ItemStack { id: STEEL_INGOT, count: 1, metadata: ItemMeta::None },
+                byproduct: Some(ItemStack { id: DARK_ASH, count: 1, metadata: ItemMeta::None }),
                 cook_time_ticks: 800,
             },
             // ── Step 18 crafting: Macerator line, Firebrick & Blast Furnace Controller ──
             Recipe::CraftingShapeless {
                 inputs: vec![COPPER_DUST, COPPER_DUST, COPPER_DUST, TIN_DUST],
-                output: ItemStack { id: BRONZE_DUST, count: 4 },
+                output: ItemStack { id: BRONZE_DUST, count: 4, metadata: ItemMeta::None },
             },
             Recipe::CraftingShaped {
                 width: 2,
                 height: 2,
                 inputs: vec![Some(COBBLESTONE), Some(SAND), Some(SAND), Some(COBBLESTONE)],
-                output: ItemStack { id: FIREBRICK, count: 4 },
+                output: ItemStack { id: FIREBRICK, count: 4, metadata: ItemMeta::None },
             },
             Recipe::CraftingShaped {
                 width: 3,
@@ -384,7 +385,7 @@ impl RecipeRegistry {
                     Some(COBBLESTONE),  Some(SIMPLE_FURNACE), Some(COBBLESTONE),
                     Some(IRON_INGOT),   Some(CABLE),          Some(IRON_INGOT),
                 ],
-                output: ItemStack { id: MACERATOR, count: 1 },
+                output: ItemStack { id: MACERATOR, count: 1, metadata: ItemMeta::None },
             },
             Recipe::CraftingShaped {
                 width: 3,
@@ -394,7 +395,7 @@ impl RecipeRegistry {
                     Some(FIREBRICK), Some(SIMPLE_FURNACE), Some(FIREBRICK),
                     Some(FIREBRICK), Some(FIREBRICK),      Some(FIREBRICK),
                 ],
-                output: ItemStack { id: BLAST_FURNACE_CONTROLLER, count: 1 },
+                output: ItemStack { id: BLAST_FURNACE_CONTROLLER, count: 1, metadata: ItemMeta::None },
             },
             // ── Step 19: Machine Upgrade Cards (Ejector, Overclocker, Energy Storage) ──
             Recipe::CraftingShaped {
@@ -405,7 +406,7 @@ impl RecipeRegistry {
                     Some(COPPER_INGOT), Some(CHEST),        Some(COPPER_INGOT),
                     None,               Some(CABLE),        None,
                 ],
-                output: ItemStack { id: EJECTOR_UPGRADE, count: 2 },
+                output: ItemStack { id: EJECTOR_UPGRADE, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShaped {
                 width: 3,
@@ -415,7 +416,7 @@ impl RecipeRegistry {
                     Some(CABLE),     Some(COPPER_INGOT), Some(CABLE),
                     Some(TIN_INGOT), Some(CABLE),        Some(TIN_INGOT),
                 ],
-                output: ItemStack { id: OVERCLOCKER_UPGRADE, count: 2 },
+                output: ItemStack { id: OVERCLOCKER_UPGRADE, count: 2, metadata: ItemMeta::None },
             },
             Recipe::CraftingShaped {
                 width: 3,
@@ -425,7 +426,19 @@ impl RecipeRegistry {
                     Some(COPPER_INGOT), Some(COAL_ORE),   Some(COPPER_INGOT),
                     Some(CABLE),        Some(OAK_PLANKS), Some(CABLE),
                 ],
-                output: ItemStack { id: ENERGY_STORAGE_UPGRADE, count: 1 },
+                output: ItemStack {
+                    id: ENERGY_STORAGE_UPGRADE,
+                    count: 1,
+                    metadata: default_meta_for_item(ENERGY_STORAGE_UPGRADE),
+                },
+            },
+            Recipe::CraftingShapeless {
+                inputs: vec![BLAST_FURNACE_CONTROLLER, FIREBRICK],
+                output: ItemStack {
+                    id: BLAST_FURNACE_BLUEPRINT,
+                    count: 1,
+                    metadata: ItemMeta::None,
+                },
             },
             // ── Alloy Smelter ───────────────────────────────────────────────
             Recipe::Alloy {
@@ -433,7 +446,7 @@ impl RecipeRegistry {
                 input_b: TIN_INGOT,
                 count_a: 3,
                 count_b: 1,
-                output: ItemStack { id: BRONZE_INGOT, count: 4 },
+                output: ItemStack { id: BRONZE_INGOT, count: 4, metadata: ItemMeta::None },
                 cook_time_ticks: 200,
             },
             Recipe::Alloy {
@@ -441,7 +454,7 @@ impl RecipeRegistry {
                 input_b: COAL_ORE,
                 count_a: 1,
                 count_b: 2,
-                output: ItemStack { id: STEEL_INGOT, count: 1 },
+                output: ItemStack { id: STEEL_INGOT, count: 1, metadata: ItemMeta::None },
                 cook_time_ticks: 300,
             },
         ];
@@ -650,54 +663,54 @@ mod tests {
         let mut grid = [None; 9];
         // Place 2x2 stone in bottom-right corner of a 3x3 workbench grid.
         for idx in [4, 5, 7, 8] {
-            grid[idx] = Some(ItemStack { id: STONE, count: 1 });
+            grid[idx] = Some(ItemStack { id: STONE, count: 1, metadata: ItemMeta::None });
         }
         let out = reg.match_crafting(&grid, 3, 3).unwrap();
-        assert_eq!(out, ItemStack { id: WORKBENCH, count: 1 });
+        assert_eq!(out, ItemStack { id: WORKBENCH, count: 1, metadata: ItemMeta::None });
     }
 
     #[test]
     fn stone_ring_3x3_crafts_simple_furnace() {
         let reg = RecipeRegistry::new();
-        let mut grid = [Some(ItemStack { id: STONE, count: 1 }); 9];
+        let mut grid = [Some(ItemStack { id: STONE, count: 1, metadata: ItemMeta::None }); 9];
         grid[4] = None;
         let out = reg.match_crafting(&grid, 3, 3).unwrap();
-        assert_eq!(out, ItemStack { id: SIMPLE_FURNACE, count: 1 });
+        assert_eq!(out, ItemStack { id: SIMPLE_FURNACE, count: 1, metadata: ItemMeta::None });
     }
 
     #[test]
     fn shapeless_and_alloy_lookup_work() {
         let reg = RecipeRegistry::new();
         let grid = [
-            Some(ItemStack { id: GRASS, count: 1 }),
+            Some(ItemStack { id: GRASS, count: 1, metadata: ItemMeta::None }),
             None,
             None,
-            Some(ItemStack { id: DIRT, count: 1 }),
+            Some(ItemStack { id: DIRT, count: 1, metadata: ItemMeta::None }),
         ];
         assert_eq!(
             reg.match_crafting(&grid, 2, 2),
-            Some(ItemStack { id: GRASS, count: 2 })
+            Some(ItemStack { id: GRASS, count: 2, metadata: ItemMeta::None })
         );
 
         let bronze = reg
             .match_alloy(
-                Some(ItemStack { id: TIN_INGOT, count: 2 }),
-                Some(ItemStack { id: COPPER_INGOT, count: 5 }),
+                Some(ItemStack { id: TIN_INGOT, count: 2, metadata: ItemMeta::None }),
+                Some(ItemStack { id: COPPER_INGOT, count: 5, metadata: ItemMeta::None }),
             )
             .unwrap();
         assert_eq!(bronze.0, 1);
         assert_eq!(bronze.1, 3);
-        assert_eq!(bronze.2, ItemStack { id: BRONZE_INGOT, count: 4 });
+        assert_eq!(bronze.2, ItemStack { id: BRONZE_INGOT, count: 4, metadata: ItemMeta::None });
 
         let steel = reg
             .match_alloy(
-                Some(ItemStack { id: IRON_INGOT, count: 2 }),
-                Some(ItemStack { id: COAL_ORE, count: 4 }),
+                Some(ItemStack { id: IRON_INGOT, count: 2, metadata: ItemMeta::None }),
+                Some(ItemStack { id: COAL_ORE, count: 4, metadata: ItemMeta::None }),
             )
             .unwrap();
         assert_eq!(steel.0, 1);
         assert_eq!(steel.1, 2);
-        assert_eq!(steel.2, ItemStack { id: STEEL_INGOT, count: 1 });
+        assert_eq!(steel.2, ItemStack { id: STEEL_INGOT, count: 1, metadata: ItemMeta::None });
         assert_eq!(steel.3, 300);
     }
 }

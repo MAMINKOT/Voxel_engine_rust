@@ -1,6 +1,7 @@
 pub mod clouds;
 pub mod overlay;
 pub mod pipeline;
+pub mod player_mesh;
 pub mod postprocess;
 pub mod shadows;
 pub mod sky;

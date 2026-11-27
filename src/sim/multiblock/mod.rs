@@ -1,6 +1,8 @@
 // Declarative 3D Multiblock Pattern Validator (`MultiblockPattern`) and
 // the `3x3x4` Hollow-Core Primitive Blast Furnace (`PrimitiveBlastFurnace`).
 
+pub mod deployer;
+
 use std::collections::HashMap;
 
 use glam::IVec3;
@@ -314,16 +316,16 @@ mod tests {
 
         assert!(bf.check_structure(ctrl, 2, |p| *map.get(&p).unwrap_or(&AIR)));
 
-        bf.input = Some(ItemStack { id: IRON_INGOT, count: 2 });
-        bf.fuel = Some(ItemStack { id: COAL_ORE, count: 4 });
+        bf.input = Some(ItemStack::new(IRON_INGOT, 2));
+        bf.fuel = Some(ItemStack::new(COAL_ORE, 4));
 
         for _ in 0..BLAST_FURNACE_COOK_TICKS {
             bf.step(ctrl, 2, &recipes, |p| *map.get(&p).unwrap_or(&AIR));
         }
 
         assert!(bf.formed);
-        assert_eq!(bf.output, Some(ItemStack { id: STEEL_INGOT, count: 1 }));
-        assert_eq!(bf.byproduct, Some(ItemStack { id: DARK_ASH, count: 1 }));
+        assert_eq!(bf.output, Some(ItemStack::new(STEEL_INGOT, 1)));
+        assert_eq!(bf.byproduct, Some(ItemStack::new(DARK_ASH, 1)));
 
         // Start second batch for 100 ticks, then break one Firebrick!
         for _ in 0..100 {

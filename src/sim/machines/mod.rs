@@ -6,13 +6,14 @@ pub mod macerator;
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::inventory::ItemStack;
+use crate::inventory::{ItemMeta, ItemStack, PORTABLE_BATTERY_CAPACITY_EU};
 use crate::voxel::chunk::{
     BlockId, EJECTOR_UPGRADE, ENERGY_STORAGE_UPGRADE, OVERCLOCKER_UPGRADE,
 };
 
 pub const UPGRADE_SLOT_COUNT: usize = 4;
 pub const ENERGY_UPGRADE_BONUS_EU: u32 = 10_000;
+pub const BATTERY_IO_EU_PER_TICK: u32 = 64;
 
 /// Per-face I/O routing mode for industrial machines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -261,3 +262,80 @@ impl UpgradeStats {
         base_max_eu.saturating_add(self.energy_storage_count.saturating_mul(ENERGY_UPGRADE_BONUS_EU))
     }
 }
+
+/// Charges any portable battery (`ENERGY_STORAGE_UPGRADE` with `ItemMeta::EnergyStorage`) in `slots`
+/// using energy from `source_eu` (up to `max_rate_per_tick` EU per tick).
+pub fn charge_batteries_in_slots(
+    slots: &mut [Option<ItemStack>],
+    source_eu: &mut u32,
+    max_rate_per_tick: u32,
+) -> u32 {
+    if *source_eu == 0 {
+        return 0;
+    }
+    let mut total_transferred = 0u32;
+    let mut budget = (*source_eu).min(max_rate_per_tick);
+
+    for slot in slots.iter_mut().flatten() {
+        if budget == 0 {
+            break;
+        }
+        if slot.id != ENERGY_STORAGE_UPGRADE && !matches!(slot.metadata, ItemMeta::EnergyStorage { .. }) {
+            continue;
+        }
+        let (mut stored, max_eu) = match slot.metadata {
+            ItemMeta::EnergyStorage { stored_eu, max_eu } => (stored_eu, max_eu.max(1)),
+            ItemMeta::None => (0, PORTABLE_BATTERY_CAPACITY_EU),
+        };
+        let room = max_eu.saturating_sub(stored).min(u32::MAX as u64) as u32;
+        let add = budget.min(room);
+        if add > 0 {
+            stored += add as u64;
+            *source_eu -= add;
+            budget -= add;
+            total_transferred += add;
+        }
+        slot.metadata = ItemMeta::EnergyStorage {
+            stored_eu: stored,
+            max_eu,
+        };
+    }
+
+    total_transferred
+}
+
+/// Discharges any charged portable battery (`ItemMeta::EnergyStorage { stored_eu > 0, .. }`) in `slots`
+/// into a consumer machine's `dest_eu` buffer (up to `dest_max_eu` and `max_rate_per_tick`).
+pub fn discharge_batteries_in_slots(
+    slots: &mut [Option<ItemStack>],
+    dest_eu: &mut u32,
+    dest_max_eu: u32,
+    max_rate_per_tick: u32,
+) -> u32 {
+    let room = dest_max_eu.saturating_sub(*dest_eu);
+    if room == 0 {
+        return 0;
+    }
+    let mut total_transferred = 0u32;
+    let mut needed = room.min(max_rate_per_tick);
+
+    for slot in slots.iter_mut().flatten() {
+        if needed == 0 {
+            break;
+        }
+        if let ItemMeta::EnergyStorage { mut stored_eu, max_eu } = slot.metadata {
+            if stored_eu > 0 {
+                let avail = stored_eu.min(u32::MAX as u64) as u32;
+                let take = needed.min(avail);
+                stored_eu -= take as u64;
+                *dest_eu += take;
+                needed -= take;
+                total_transferred += take;
+                slot.metadata = ItemMeta::EnergyStorage { stored_eu, max_eu };
+            }
+        }
+    }
+
+    total_transferred
+}
+

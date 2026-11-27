@@ -14,10 +14,10 @@ use crate::voxel::blocks::{
     LAVA_ANIM_START, LAVA_FRAMES, NO_TEXTURE, TOTAL_LAYERS,
 };
 use crate::voxel::chunk::{
-    block_color, BlockId, ALL_ITEMS, BRONZE_DUST, BRONZE_INGOT, CABLE, CHARCOAL, COPPER_DUST,
-    COPPER_INGOT, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE, DARK_ASH, EJECTOR_UPGRADE,
-    ENERGY_STORAGE_UPGRADE, IRON_DUST, IRON_INGOT, LIGHTER, OIL, OVERCLOCKER_UPGRADE, STEEL_INGOT,
-    TIN_DUST, TIN_INGOT, WATER,
+    block_color, BlockId, ALL_ITEMS, BLAST_FURNACE_BLUEPRINT, BRONZE_DUST, BRONZE_INGOT, CABLE,
+    CHARCOAL, COPPER_DUST, COPPER_INGOT, CRUSHED_COPPER_ORE, CRUSHED_IRON_ORE, CRUSHED_TIN_ORE,
+    DARK_ASH, EJECTOR_UPGRADE, ENERGY_STORAGE_UPGRADE, IRON_DUST, IRON_INGOT, LIGHTER, OIL,
+    OVERCLOCKER_UPGRADE, STEEL_INGOT, TIN_DUST, TIN_INGOT, WATER,
 };
 
 pub const TEX_SIZE: u32 = 16;
@@ -710,6 +710,24 @@ pub fn procedural_item_icon(id: BlockId) -> RgbaImage {
                     } else {
                         Rgba([base[0], base[1], base[2], 255])
                     }
+                }
+            }
+            BLAST_FURNACE_BLUEPRINT => {
+                // Engineering blueprint schematic sheet with white grid lines & tower outline
+                if !(1..=14).contains(&x) || !(2..=13).contains(&y) {
+                    Rgba([0, 0, 0, 0])
+                } else if x == 1 || x == 14 || y == 2 || y == 13 {
+                    Rgba([225, 240, 255, 255])
+                } else if ((5..=10).contains(&x) && (y == 4 || y == 11))
+                    || ((4..=11).contains(&y) && (x == 5 || x == 10))
+                    || ((7..=8).contains(&x) && (9..=11).contains(&y))
+                {
+                    // White schematic outline of the 3x3x4 Blast Furnace
+                    Rgba([245, 250, 255, 255])
+                } else if x % 3 == 0 || y % 3 == 0 {
+                    Rgba([55, 130, 225, 255])
+                } else {
+                    Rgba([base[0], base[1], base[2], 255])
                 }
             }
             _ => {
